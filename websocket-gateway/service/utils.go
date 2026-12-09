@@ -2,11 +2,13 @@ package service
 
 import (
 	"encoding/json"
+	"sync"
 
 	"github.com/gorilla/websocket"
 )
 
 // General structure used to handle all incoming ws-messages
+// keeps Payload as raw JSON for delayed unmarshalling
 type IncomingWebsocketMessage struct {
 	Type      string          `json:"type"`
 	RequestID string          `json:"request_id"`
@@ -26,12 +28,54 @@ type ErrorPayload struct {
 	Message string `json:"message"`
 }
 
-// utility that unmarshalls json into text and writes a message
-// in websocket stream
-func SendJSON(conn *websocket.Conn, msg OutgoingWebsocketMessage) error {
-	data, err := json.Marshal(msg)
-	if err != nil {
-		return err
+// Thread-safe wrapper for websocket.Conn
+// prevents concurrent writes panic using mutex
+type Client struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
+// Client constructor
+func NewClient(conn *websocket.Conn) *Client {
+	return &Client{
+		conn: conn,
 	}
-	return conn.WriteMessage(websocket.TextMessage, data)
+}
+
+// Client helper that safely writes plain text message
+// into websocket stream
+func (c *Client) SendText(text string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.conn.WriteMessage(websocket.TextMessage, []byte(text))
+}
+
+// Client helper that unmarshalls json into text and writes a message
+// in websocket stream
+func (c *Client) SendJSON(msg OutgoingWebsocketMessage) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.conn.WriteJSON(msg)
+}
+
+// Client helper that wraps error message into standard ERROR
+// outgoing payload and sends it to client
+func (c *Client) SendError(requestID, errMsg string) error {
+	return c.SendJSON(OutgoingWebsocketMessage{
+		Type:      "ERROR",
+		RequestID: requestID,
+		Payload:   ErrorPayload{Message: errMsg},
+	})
+}
+
+// Wrapper for reading incoming messages from underlying connection
+func (c *Client) ReadMessage() (int, []byte, error) {
+	return c.conn.ReadMessage()
+}
+
+// Wrapper for closing underlying websocket connection
+func (c *Client) Close() error {
+	return c.conn.Close()
 }

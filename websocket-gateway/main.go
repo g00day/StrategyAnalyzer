@@ -27,7 +27,7 @@ func isValidToken(r *http.Request) bool {
 	var token string
 
 	authHeader := r.Header.Get("Authorization")
-	if strings.HasPrefix(authHeader, "Bearer") {
+	if strings.HasPrefix(authHeader, "Bearer ") {
 		token = strings.TrimPrefix(authHeader, "Bearer ")
 	}
 
@@ -49,16 +49,18 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		log.Println("error occured while updating:", err)
 		return
 	}
-	defer conn.Close()
+
+	client := s.NewClient(conn)
+	defer client.Close()
 
 	for {
 
 		// reading the message provided
 		// - messageType: TextMessage, BinaryMessage etc.
 		// - message: message itself
-		messageType, message, err := conn.ReadMessage()
+		messageType, message, err := client.ReadMessage()
 		if err != nil {
-			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
+			if websocket.IsUnexpectedCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 				log.Printf("%v", err)
 			} else {
 				log.Println("client disconnected")
@@ -66,13 +68,16 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 
+		if messageType != websocket.TextMessage {
+			continue
+		}
+
 		// Check if the message type is TextMessage and equals to ping
 		// define a behavior for ping messages
-		if messageType == websocket.TextMessage && string(message) == "ping" {
+		if string(message) == "ping" {
 			log.Println("Received 'ping' text. Send 'pong'")
-			err = conn.WriteMessage(websocket.TextMessage, []byte("pong"))
-			if err != nil {
-				log.Printf("failed to send websocket message: %v", err)
+			if err := client.SendText("pong"); err != nil {
+				log.Printf("failed to send pong: %v", err)
 				break
 			}
 			continue
@@ -81,25 +86,25 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		var req s.IncomingWebsocketMessage
 		if err := json.Unmarshal(message, &req); err != nil {
 			log.Printf("failed to parse JSON: %v", err)
-			_ = s.SendJSON(conn, s.OutgoingWebsocketMessage{
-				Type:    "ERROR",
-				Payload: s.ErrorPayload{Message: "Invalid JSON format"},
-			})
+			if err := client.SendError("", "Invalid JSON format"); err != nil {
+				break
+			}
 			continue
 		}
 
 		switch req.Type {
 		case "TRADE_OPEN":
 
-			trades.HandleTradeOpen(conn, req)
+			if err := trades.HandleTradeOpen(client, req); err != nil {
+				log.Printf("failed to send TRADE_CREATED: %v", err)
+				break
+			}
 
 		default:
-			log.Printf("Unknown type of message %s", req.Type)
-			_ = s.SendJSON(conn, s.OutgoingWebsocketMessage{
-				Type:      "ERROR",
-				RequestID: req.RequestID,
-				Payload:   s.ErrorPayload{Message: fmt.Sprintf("Unknown message type: %s", req.Type)},
-			})
+			log.Printf("Unknown type of message: %s", req.Type)
+			if err := client.SendError(req.RequestID, fmt.Sprintf("Unknown message type: %s", req.Type)); err != nil {
+				break
+			}
 
 		}
 
