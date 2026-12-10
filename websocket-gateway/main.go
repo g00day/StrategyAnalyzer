@@ -5,16 +5,14 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/gorilla/websocket"
 
 	s "websocket-gateway/service"
 	handlers "websocket-gateway/service/handlers"
 	trades "websocket-gateway/service/handlers/trades"
+	middlewares "websocket-gateway/service/middlewares"
 )
-
-const validAPIToken = "TestToken1111"
 
 var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool {
@@ -22,28 +20,7 @@ var upgrader = websocket.Upgrader{
 	},
 }
 
-// special utility that grabs authorization token directily from request
-// containing "Bearer" prefix and validates it
-func isValidToken(r *http.Request) bool {
-	var token string
-
-	authHeader := r.Header.Get("Authorization")
-	if strings.HasPrefix(authHeader, "Bearer ") {
-		token = strings.TrimPrefix(authHeader, "Bearer ")
-	}
-
-	return token == validAPIToken
-}
-
 func wsHandler(w http.ResponseWriter, r *http.Request) {
-	// grab and validate API-token
-	// in case if token is invalid send an unauthorized response
-	if !isValidToken(r) {
-		log.Println("The authorization token is invalid")
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
 	// initialize the connection to websocket upgrader
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -118,8 +95,22 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func wsRisks(w http.ResponseWriter, r *http.Request) {
+	// initialize the connection to websocket upgrader
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		log.Println("error occured while updating:", err)
+		return
+	}
+
+	client := s.NewClient(conn)
+	defer client.Close()
+
+}
+
 func main() {
-	http.HandleFunc("/ws", wsHandler)
+	http.HandleFunc("/ws", middlewares.AuthMiddleware(wsHandler))
+	http.HandleFunc("/ws/risks", middlewares.AuthMiddleware(wsRisks))
 
 	addr := "localhost:8080"
 	log.Printf("WebSocket-server running on ws://%s/ws", addr)
