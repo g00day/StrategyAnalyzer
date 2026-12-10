@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	s "websocket-gateway/service"
+	handlers "websocket-gateway/service/handlers"
 	trades "websocket-gateway/service/handlers/trades"
 )
 
@@ -72,17 +73,6 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		// Check if the message type is TextMessage and equals to ping
-		// define a behavior for ping messages
-		if string(message) == "ping" {
-			log.Println("Received 'ping' text. Send 'pong'")
-			if err := client.SendText("pong"); err != nil {
-				log.Printf("failed to send pong: %v", err)
-				break
-			}
-			continue
-		}
-
 		var req s.IncomingWebsocketMessage
 		if err := json.Unmarshal(message, &req); err != nil {
 			log.Printf("failed to parse JSON: %v", err)
@@ -93,10 +83,18 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		switch req.Type {
+		case "PING":
+
+			if err := handlers.HandlePing(client, req); err != nil {
+				// don't handle errors at ws-layer because they are being handled inside of HandlePing
+				log.Printf("failed to send PING-PONG: %v", err)
+				break
+			}
+
 		case "TRADE_OPEN":
 
 			if err := trades.HandleTradeOpen(client, req); err != nil {
-				// don't handle errors because they are being handled inside of HandleTradeOpen
+				// don't handle errors at ws-layer because they are being handled inside of HandleTradeOpen
 				log.Printf("failed to send TRADE_CREATED: %v", err)
 				break
 			}
@@ -104,7 +102,7 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		case "TRADE_CLOSE":
 
 			if err := trades.HandleTradeClose(client, req); err != nil {
-				// don't handle errors because they are being handled inside of HandleTradeClose
+				// don't handle errors at ws-layer because they are being handled inside of HandleTradeClose
 				log.Printf("failed to send TRADE_CLOSE: %v", err)
 				break
 			}

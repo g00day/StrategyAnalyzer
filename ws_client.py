@@ -11,6 +11,19 @@ def get_utc_now_iso() -> str:
   return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+async def send_and_receive(websocket, message: dict) -> dict:
+  """Отправляет JSON-сообщение, выводит его в лог и возвращает распарсенный ответ."""
+  await websocket.send(json.dumps(message))
+  print(f"-> Отправлен {message['type']}:\n{json.dumps(message, indent=2)}\n")
+
+  raw_response = await websocket.recv()
+  parsed_response = json.loads(raw_response)
+  print(
+      f"<- Получен {parsed_response.get('type')}:\n{json.dumps(parsed_response, indent=2)}\n"
+  )
+  return parsed_response
+
+
 async def test_trade_lifecycle():
   uri = "ws://localhost:8080/ws"
   headers = {"Authorization": f"Bearer {API_TOKEN}"}
@@ -18,9 +31,15 @@ async def test_trade_lifecycle():
   async with websockets.connect(uri, additional_headers=headers) as websocket:
     print(f"Подключено к {uri}\n")
 
-    # 1. Проверка связи (ping -> pong)
-    await websocket.send("ping")
-    print(f"-> ping | <- {await websocket.recv()}\n")
+    # 1. Проверка связи в едином JSON-формате (PING -> PONG)
+    ping_req = {
+        "type": "PING",
+        "request_id": "req-100",
+    }
+    pong_resp = await send_and_receive(websocket, ping_req)
+    if pong_resp.get("type") != "PONG":
+      print("Ошибка: ожидался PONG от сервера.")
+      return
 
     # 2. Открытие сделки (TRADE_OPEN)
     open_req = {
@@ -28,14 +47,7 @@ async def test_trade_lifecycle():
         "request_id": "req-101",
         "payload": {"opened_at": get_utc_now_iso()},
     }
-    await websocket.send(json.dumps(open_req))
-    print(f"-> Отправлен TRADE_OPEN:\n{json.dumps(open_req, indent=2)}\n")
-
-    # Получаем TRADE_CREATED и извлекаем присвоенный сервером trade_id
-    open_resp_raw = await websocket.recv()
-    open_resp = json.loads(open_resp_raw)
-    print(f"<- Получен ответ:\n{json.dumps(open_resp, indent=2)}\n")
-
+    open_resp = await send_and_receive(websocket, open_req)
     if open_resp.get("type") != "TRADE_CREATED":
       print("Ошибка: сделка не была создана, закрытие отменено.")
       return
@@ -52,13 +64,9 @@ async def test_trade_lifecycle():
             "closed_at": get_utc_now_iso(),
         },
     }
-    await websocket.send(json.dumps(close_req))
-    print(f"-> Отправлен TRADE_CLOSE:\n{json.dumps(close_req, indent=2)}\n")
-
-    # Получаем подтверждение закрытия TRADE_CLOSED_ACK
-    close_resp_raw = await websocket.recv()
-    close_resp = json.loads(close_resp_raw)
-    print(f"<- Получен ответ:\n{json.dumps(close_resp, indent=2)}")
+    close_resp = await send_and_receive(websocket, close_req)
+    if close_resp.get("type") == "TRADE_CLOSED_ACK":
+      print(f"Цикл сделки {trade_id} успешно завершён.")
 
 
 if __name__ == "__main__":
