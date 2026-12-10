@@ -10,6 +10,7 @@ import (
 
 	s "websocket-gateway/service"
 	handlers "websocket-gateway/service/handlers"
+	"websocket-gateway/service/handlers/risks"
 	trades "websocket-gateway/service/handlers/trades"
 	middlewares "websocket-gateway/service/middlewares"
 )
@@ -105,6 +106,32 @@ func wsRisks(w http.ResponseWriter, r *http.Request) {
 
 	client := s.NewClient(conn)
 	defer client.Close()
+
+	// signal channel to stop background push stream when client disconnects
+	done := make(chan struct{})
+	defer close(done)
+
+	// start one-way push stream in a separate goroutine
+	go risks.StreamRisks(client, done)
+
+	// read loop is required to detect client disconnection
+	// and handle protocol-level Ping/Pong frames
+	for {
+		_, _, err := client.ReadMessage()
+		if err != nil {
+			if websocket.IsUnexpectedCloseError(
+				err,
+				websocket.CloseNormalClosure,
+				websocket.CloseGoingAway,
+				websocket.CloseAbnormalClosure,
+			) {
+				log.Printf("risks stream unexpected close: %v", err)
+			} else {
+				log.Println("risks client disconnected")
+			}
+			break
+		}
+	}
 
 }
 
