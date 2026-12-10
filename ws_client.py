@@ -6,38 +6,65 @@ import websockets
 API_TOKEN = "TestToken1111"
 
 
-async def run_client():
+def get_utc_now_iso() -> str:
+  """Возвращает текущее UTC-время в формате RFC 3339 (2026-12-10T00:55:00Z)."""
+  return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+async def test_trade_lifecycle():
   uri = "ws://localhost:8080/ws"
   headers = {"Authorization": f"Bearer {API_TOKEN}"}
 
   async with websockets.connect(uri, additional_headers=headers) as websocket:
     print(f"Подключено к {uri}\n")
 
-    # 1. Отправка ping
+    # 1. Проверка связи (ping -> pong)
     await websocket.send("ping")
-    print("-> Отправлено: ping")
-    print(f"<- Получено: {await websocket.recv()}\n")
+    print(f"-> ping | <- {await websocket.recv()}\n")
 
-    # 2. Отправка JSON TRADE_OPEN
-    trade_open_msg = {
+    # 2. Открытие сделки (TRADE_OPEN)
+    open_req = {
         "type": "TRADE_OPEN",
         "request_id": "req-101",
+        "payload": {"opened_at": get_utc_now_iso()},
+    }
+    await websocket.send(json.dumps(open_req))
+    print(f"-> Отправлен TRADE_OPEN:\n{json.dumps(open_req, indent=2)}\n")
+
+    # Получаем TRADE_CREATED и извлекаем присвоенный сервером trade_id
+    open_resp_raw = await websocket.recv()
+    open_resp = json.loads(open_resp_raw)
+    print(f"<- Получен ответ:\n{json.dumps(open_resp, indent=2)}\n")
+
+    if open_resp.get("type") != "TRADE_CREATED":
+      print("Ошибка: сделка не была создана, закрытие отменено.")
+      return
+
+    trade_id = open_resp["payload"]["trade_id"]
+
+    # 3. Моментальное закрытие этой же сделки (TRADE_CLOSE)
+    close_req = {
+        "type": "TRADE_CLOSE",
+        "request_id": "req-102",
         "payload": {
-            "opened_at": (
-                datetime.now(timezone.utc)
-                .isoformat()
-                .replace("+00:00", "Z")
-            )
+            "trade_id": trade_id,
+            "pnl_abs": 14.85,
+            "closed_at": get_utc_now_iso(),
         },
     }
+    await websocket.send(json.dumps(close_req))
+    print(f"-> Отправлен TRADE_CLOSE:\n{json.dumps(close_req, indent=2)}\n")
 
-    await websocket.send(json.dumps(trade_open_msg))
-    print(f"-> Отправлено JSON:\n{json.dumps(trade_open_msg, indent=2)}\n")
-
-    raw_response = await websocket.recv()
-    parsed_response = json.loads(raw_response)
-    print(f"<- Получено JSON:\n{json.dumps(parsed_response, indent=2)}")
+    # Получаем подтверждение закрытия TRADE_CLOSED_ACK
+    close_resp_raw = await websocket.recv()
+    close_resp = json.loads(close_resp_raw)
+    print(f"<- Получен ответ:\n{json.dumps(close_resp, indent=2)}")
 
 
 if __name__ == "__main__":
-  asyncio.run(run_client())
+  try:
+    asyncio.run(test_trade_lifecycle())
+  except websockets.InvalidStatus as e:
+    print(f"Ошибка авторизации (HTTP {e.response.status_code}).")
+  except ConnectionRefusedError:
+    print("Не удалось подключиться: убедитесь, что Go-сервер запущен.")

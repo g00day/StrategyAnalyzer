@@ -96,7 +96,16 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		case "TRADE_OPEN":
 
 			if err := trades.HandleTradeOpen(client, req); err != nil {
+				// don't handle errors because they are being handled inside of HandleTradeOpen
 				log.Printf("failed to send TRADE_CREATED: %v", err)
+				break
+			}
+
+		case "TRADE_CLOSE":
+
+			if err := trades.HandleTradeClose(client, req); err != nil {
+				// don't handle errors because they are being handled inside of HandleTradeClose
+				log.Printf("failed to send TRADE_CLOSE: %v", err)
 				break
 			}
 
