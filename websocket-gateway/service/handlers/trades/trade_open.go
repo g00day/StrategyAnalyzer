@@ -8,12 +8,12 @@ import (
 	s "websocket-gateway/service"
 )
 
-// Payload for TRADE_OPEN query
+// Payload for TRADE_OPEN request
 type TradeOpenPayload struct {
 	OpenedAt time.Time `json:"opened_at"`
 }
 
-// Payload for response TRADE_CREATED
+// Payload for TRADE_CREATED response
 type TradeCreatedPayload struct {
 	TradeID string `json:"trade_id"`
 	Status  string `json:"status"`

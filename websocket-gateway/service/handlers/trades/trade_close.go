@@ -8,12 +8,14 @@ import (
 	s "websocket-gateway/service"
 )
 
+// Payload for TRADE_ClOSE request
 type TradeClosePayload struct {
 	TradeID  string    `json:"trade_id"`
 	PnlAbs   float64   `json:"pnl_abs"`
 	ClosedAt time.Time `json:"closed_at"`
 }
 
+// Payload for TRADE_CLOSED response
 type TradeClosedPayload struct {
 	TradeID string `json:"trade_id"`
 	Status  string `json:"status"`
