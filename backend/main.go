@@ -1,0 +1,64 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/joho/godotenv"
+
+	db "analyzer-backend/internal/adapter/db"
+	dbu "analyzer-backend/internal/adapter/db/utils"
+)
+
+// newRouter keeps HTTP route construction separate from process startup so the
+// complete API surface can be exercised by unit tests without a database or a
+// listening TCP socket.
+func newRouter() *chi.Mux {
+	r := chi.NewRouter()
+
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+
+	return r
+}
+
+func main() {
+	err := godotenv.Load()
+	if err != nil {
+		fmt.Println(".env file not found; using environment variables")
+	}
+
+	fmt.Println("--- Trying to get DB connection ---")
+
+	dbConn, err := db.GetDBConnection()
+	if err != nil {
+		log.Fatalf("failed to get database connection -> %v", err)
+	}
+	fmt.Println("--- Successfully received DB connection ---")
+
+	fmt.Println("--- Trying set up DB tables ---")
+
+	err = dbu.SetUpTables(dbConn)
+	if err != err {
+		log.Fatalf("Failed to connect DB: %v", err)
+	}
+
+	fmt.Println("--- All DB tables set up successfully ---")
+
+	r := newRouter()
+
+	port := os.Getenv("APP_PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	fmt.Printf("--- starting server on :%s ---", port)
+	if err := http.ListenAndServe(":"+port, r); err != nil {
+		log.Fatalf("server stopped: %v", err)
+	}
+
+}
