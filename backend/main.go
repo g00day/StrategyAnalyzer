@@ -49,6 +49,7 @@ func newRouter() *chi.Mux {
 		r.Put("/{id}", strategy_handlers.UpdateStrategyHandler)
 		r.Delete("/{id}", strategy_handlers.DeleteStrategy)
 
+		// reading multiple by user id
 		r.Get("/m", strategy_handlers.ReadMultiple)
 	})
 
@@ -58,8 +59,8 @@ func newRouter() *chi.Mux {
 		r.Post("/create", api_keys_handlers.CreateAPIKeyHandler)
 		r.Delete("/{id}", api_keys_handlers.DeleteAPIKeyHandler)
 
-		// reading multiple API-keys by strategy
-		r.Get("/{id}/m", api_keys_handlers.ReadMultipleAPIKeysHandler)
+		// reading multiple API-keys by strategy id
+		r.Get("/m", api_keys_handlers.ReadMultipleAPIKeysHandler)
 	})
 
 	return r

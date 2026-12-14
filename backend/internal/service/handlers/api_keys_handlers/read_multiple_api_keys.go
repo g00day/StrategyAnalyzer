@@ -8,10 +8,13 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
+
+type ReadMultipleApiKeysRequest struct {
+	StrategyId uuid.UUID `json:"strategy_id"`
+}
 
 type ReadMultipleApiKeysResponse struct {
 	Status string                 `json:"status"`
@@ -29,12 +32,14 @@ func ReadMultipleAPIKeysHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	idUUID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
+	var req ReadMultipleApiKeysRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(ReadMultipleApiKeysResponse{Status: "error", Error: "failed to parse strategy id url-parameter"})
+		json.NewEncoder(w).Encode(ReadMultipleApiKeysResponse{Status: "error", Error: "failed to parse payload"})
 		return
 	}
+
+	strategyId := req.StrategyId
 
 	dbConn, err := db.GetDBConnection()
 	if err != nil {
@@ -47,7 +52,7 @@ func ReadMultipleAPIKeysHandler(w http.ResponseWriter, r *http.Request) {
 	s := repos.Strategy{DBConn: dbConn}
 	ak := repos.ApiKey{DBConn: dbConn}
 
-	strategy, err := s.Read(idUUID)
+	strategy, err := s.Read(strategyId)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(http.StatusNotFound)
@@ -74,7 +79,7 @@ func ReadMultipleAPIKeysHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apiKeys, err := ak.ReadByStrategyId(idUUID)
+	apiKeys, err := ak.ReadByStrategyId(strategyId)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(ReadMultipleApiKeysResponse{
