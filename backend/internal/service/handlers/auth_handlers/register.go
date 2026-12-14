@@ -66,7 +66,6 @@ func RegistrationHandler(w http.ResponseWriter, r *http.Request) {
 
 	u := repos.User{DBConn: dbConn}
 	uid, err := u.Create(ui)
-	fmt.Printf("%v", err)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(RegisterResponse{Status: "error", Message: "Failed to create user"})

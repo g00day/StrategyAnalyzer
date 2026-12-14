@@ -30,6 +30,7 @@ func newRouter() *chi.Mux {
 
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/register", auth_handlers.RegistrationHandler)
+		r.Post("/login", auth_handlers.LoginHandler)
 	})
 
 	return r
