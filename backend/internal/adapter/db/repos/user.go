@@ -19,7 +19,7 @@ type UserInstance struct {
 }
 
 type User struct {
-	DBConn DBConnection
+	DBConn *pgx.Conn
 }
 
 func (u *User) CreateTable() error {
