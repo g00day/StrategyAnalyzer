@@ -15,9 +15,9 @@ import (
 )
 
 type UpdateStrategyRequest struct {
-	Name           string `json:"name,omitempty"`
-	BaseCurrency   string `json:"base_currency,omitempty"`
-	InitialBalance string `json:"initial_balance,omitempty"`
+	Name           string  `json:"name,omitempty"`
+	BaseCurrency   string  `json:"base_currency,omitempty"`
+	InitialBalance float64 `json:"initial_balance,omitempty"`
 }
 
 type UpdateStrategyResponse struct {
@@ -43,10 +43,10 @@ func UpdateStrategyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req StrategyCreateRequest
+	var req UpdateStrategyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(StrategyCreateResponse{Status: "error", Error: "failed to decode payload"})
+		json.NewEncoder(w).Encode(UpdateStrategyResponse{Status: "error", Error: "failed to decode payload"})
 		return
 	}
 
