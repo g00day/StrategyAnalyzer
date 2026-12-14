@@ -56,6 +56,7 @@ func newRouter() *chi.Mux {
 		r.Use(middlewares.AuthMiddleware)
 
 		r.Post("/create", api_keys_handlers.CreateAPIKeyHandler)
+		r.Delete("/{id}", api_keys_handlers.DeleteAPIKeyHandler)
 	})
 
 	return r
