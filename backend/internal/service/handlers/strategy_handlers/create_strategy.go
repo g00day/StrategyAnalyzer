@@ -28,7 +28,7 @@ func CreateStrategyHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(middlewares.UserIDKey).(int32)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(CreateStrategyResponse{Status: "error", Message: "unauthorized: user identity not found"})
+		json.NewEncoder(w).Encode(CreateStrategyResponse{Status: "error", Error: "unauthorized: user identity not found"})
 		return
 	}
 
