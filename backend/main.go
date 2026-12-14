@@ -15,6 +15,7 @@ import (
 	dbu "analyzer-backend/internal/adapter/db/utils"
 
 	"analyzer-backend/internal/service/handlers"
+	api_keys_handlers "analyzer-backend/internal/service/handlers/api_keys_handlers"
 	auth_handlers "analyzer-backend/internal/service/handlers/auth_handlers"
 	strategy_handlers "analyzer-backend/internal/service/handlers/strategy_handlers"
 
@@ -49,7 +50,12 @@ func newRouter() *chi.Mux {
 		r.Delete("/{id}", strategy_handlers.DeleteStrategy)
 
 		r.Get("/m", strategy_handlers.ReadMultiple)
+	})
 
+	r.Route("/api-key", func(r chi.Router) {
+		r.Use(middlewares.AuthMiddleware)
+
+		r.Post("/create", api_keys_handlers.CreateAPIKeyHandler)
 	})
 
 	return r
