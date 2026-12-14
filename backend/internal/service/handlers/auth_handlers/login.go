@@ -49,7 +49,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	u := repos.User{DBConn: dbConn}
-	userInstance, err := u.GetByUsername(req.Login)
+	userInstance, err := u.ReadByUsername(req.Login)
 	if err != nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(LoginResponse{Status: "error", Error: "Invalid login or password"})

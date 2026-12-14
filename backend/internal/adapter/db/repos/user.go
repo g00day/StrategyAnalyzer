@@ -97,7 +97,7 @@ func (u *User) Read(id int32) (UserInstance, error) {
 	return user, nil
 }
 
-func (u *User) GetByUsername(username string) (UserInstance, error) {
+func (u *User) ReadByUsername(username string) (UserInstance, error) {
 	query := `SELECT id, username, email, password_hash, created_at FROM users WHERE username = $1`
 
 	var user UserInstance
@@ -115,6 +115,29 @@ func (u *User) GetByUsername(username string) (UserInstance, error) {
 			return UserInstance{}, fmt.Errorf("user with username '%s' not found: %w", username, err)
 		}
 		return UserInstance{}, fmt.Errorf("failed to get user by username: %w", err)
+	}
+
+	return user, nil
+}
+
+func (u *User) ReadByEmail(email string) (UserInstance, error) {
+	query := `SELECT id, username, email, password_hash, created_at FROM users WHERE email = $1`
+
+	var user UserInstance
+
+	err := u.DBConn.QueryRow(context.Background(), query, email).Scan(
+		&user.Id,
+		&user.Username,
+		&user.Email,
+		&user.PasswordHash,
+		&user.CreatedAt,
+	)
+
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return UserInstance{}, fmt.Errorf("user with email '%s' not found: %w", email, err)
+		}
+		return UserInstance{}, fmt.Errorf("failed to get user by email: %w", err)
 	}
 
 	return user, nil
@@ -140,6 +163,21 @@ func (u *User) Update(id int32, data UserInstance) error {
 	// check if the user exists
 	if result.RowsAffected() == 0 {
 		return fmt.Errorf("user with id %d not found for update", id)
+	}
+
+	return nil
+}
+
+func (u *User) UpdatePassword(ctx context.Context, email string, hashedPassword string) error {
+	query := `UPDATE users SET password_hash = $1 WHERE email = $2;`
+
+	res, err := u.DBConn.Exec(context.Background(), query, hashedPassword, email)
+	if err != nil {
+		return fmt.Errorf("failed to update user password: %w", err)
+	}
+
+	if res.RowsAffected() == 0 {
+		return fmt.Errorf("user not found")
 	}
 
 	return nil

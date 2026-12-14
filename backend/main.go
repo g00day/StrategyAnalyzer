@@ -31,6 +31,9 @@ func newRouter() *chi.Mux {
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/register", auth_handlers.RegistrationHandler)
 		r.Post("/login", auth_handlers.LoginHandler)
+		r.Post("/request-password-reset", auth_handlers.RequestPasswordResetHandler)
+		r.Post("/verify-otc", auth_handlers.VerifyOneTimeCodeHandler)
+		r.Post("/reset-password", auth_handlers.ResetPasswordHandler)
 	})
 
 	return r
