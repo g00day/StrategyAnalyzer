@@ -47,6 +47,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(LoginResponse{Status: "error", Error: "Database connection unavailable"})
 		return
 	}
+	defer dbConn.Close(r.Context())
 
 	u := repos.User{DBConn: dbConn}
 	userInstance, err := u.ReadByUsername(req.Login)

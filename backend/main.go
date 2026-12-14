@@ -15,6 +15,9 @@ import (
 
 	"analyzer-backend/internal/service/handlers"
 	auth_handlers "analyzer-backend/internal/service/handlers/auth_handlers"
+	strategy_handlers "analyzer-backend/internal/service/handlers/strategy_handlers"
+
+	"analyzer-backend/internal/service/middlewares"
 )
 
 // newRouter keeps HTTP route construction separate from process startup so the
@@ -34,6 +37,12 @@ func newRouter() *chi.Mux {
 		r.Post("/request-password-reset", auth_handlers.RequestPasswordResetHandler)
 		r.Post("/verify-otc", auth_handlers.VerifyOneTimeCodeHandler)
 		r.Post("/reset-password", auth_handlers.ResetPasswordHandler)
+	})
+
+	r.Route("/strategy", func(r chi.Router) {
+		r.Use(middlewares.AuthMiddleware)
+
+		r.Post("/create", strategy_handlers.CreateStrategyHandler)
 	})
 
 	return r

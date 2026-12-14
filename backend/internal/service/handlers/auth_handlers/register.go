@@ -63,6 +63,7 @@ func RegistrationHandler(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(RegisterResponse{Status: "error", Message: "Failed to get database connection"})
 		return
 	}
+	defer dbConn.Close(r.Context())
 
 	u := repos.User{DBConn: dbConn}
 	uid, err := u.Create(ui)
