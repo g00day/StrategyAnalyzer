@@ -10,15 +10,15 @@ import (
 )
 
 type StrategyInstance struct {
-	Id              *uuid.UUID
-	UserId          int32
-	Name            string
-	BaseCurrency    string
-	InitialBalance  float64
-	Status          string
-	LastHeartbeatAt *time.Time
-	UptimeSeconds   *int64
-	CreatedAt       time.Time
+	Id              *uuid.UUID `json:"id"`
+	UserId          int32      `json:"user_id"`
+	Name            string     `json:"name"`
+	BaseCurrency    string     `json:"base_currency"`
+	InitialBalance  float64    `json:"initial_balance"`
+	Status          string     `json:"status"`
+	LastHeartbeatAt *time.Time `json:"last_heartbeat_at"`
+	UptimeSeconds   *int64     `json:"uptime_seconds"`
+	CreatedAt       time.Time  `json:"created_at"`
 }
 
 type Strategy struct {

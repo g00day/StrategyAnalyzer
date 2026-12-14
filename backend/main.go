@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -43,6 +44,7 @@ func newRouter() *chi.Mux {
 		r.Use(middlewares.AuthMiddleware)
 
 		r.Post("/create", strategy_handlers.CreateStrategyHandler)
+		r.Get("/{id}", strategy_handlers.ReadStrategyHandler)
 	})
 
 	return r
@@ -60,12 +62,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to get database connection -> %v", err)
 	}
+	defer dbConn.Close(context.Background())
 	fmt.Println("--- Successfully received DB connection ---")
 
 	fmt.Println("--- Trying set up DB tables ---")
 
 	err = dbu.SetUpTables(dbConn)
-	if err != err {
+	if err != nil {
 		log.Fatalf("Failed to connect DB: %v", err)
 	}
 
