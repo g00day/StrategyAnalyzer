@@ -46,6 +46,7 @@ func newRouter() *chi.Mux {
 		r.Post("/create", strategy_handlers.CreateStrategyHandler)
 		r.Get("/{id}", strategy_handlers.ReadStrategyHandler)
 		r.Put("/{id}", strategy_handlers.UpdateStrategyHandler)
+		r.Delete("/{id}", strategy_handlers.DeleteStrategy)
 	})
 
 	return r
