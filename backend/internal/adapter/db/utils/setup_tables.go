@@ -7,18 +7,21 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+type tableCreator interface {
+	CreateTable() error
+}
+
 func SetUpTables(dbConn *pgx.Conn) error {
+	tables := []tableCreator{
+		&r.User{DBConn: dbConn},
+		&r.OneTimeCode{DBConn: dbConn},
+		&r.Strategy{DBConn: dbConn},
+	}
 
-	u := &r.User{DBConn: dbConn}
-	otc := &r.OneTimeCode{DBConn: dbConn}
-
-	errSlice := []error{}
-
-	errSlice = append(errSlice, u.CreateTable())
-	errSlice = append(errSlice, otc.CreateTable())
-
-	if errSlice != nil {
-		return fmt.Errorf("failed to set up table -> %v", errSlice[0])
+	for _, t := range tables {
+		if err := t.CreateTable(); err != nil {
+			return fmt.Errorf("failed to set up table -> %w", err)
+		}
 	}
 
 	return nil
