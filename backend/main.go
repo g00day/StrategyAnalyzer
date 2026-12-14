@@ -12,7 +12,9 @@ import (
 
 	db "analyzer-backend/internal/adapter/db"
 	dbu "analyzer-backend/internal/adapter/db/utils"
+
 	"analyzer-backend/internal/service/handlers"
+	auth_handlers "analyzer-backend/internal/service/handlers/auth_handlers"
 )
 
 // newRouter keeps HTTP route construction separate from process startup so the
@@ -25,6 +27,10 @@ func newRouter() *chi.Mux {
 	r.Use(middleware.Recoverer)
 
 	r.Get("/health", handlers.HealthCheckHandler)
+
+	r.Route("/auth", func(r chi.Router) {
+		r.Post("/register", auth_handlers.RegistrationHandler)
+	})
 
 	return r
 }

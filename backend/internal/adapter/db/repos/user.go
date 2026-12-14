@@ -47,9 +47,8 @@ func (u *User) Create(data UserInstance) (int32, error) {
 		email,
 		name,
 		surname,
-		password_hash,
-		created_at
-	) VALUES ($1, $2, $3, $4)
+		password_hash
+	) VALUES ($1, $2, $3, $4, $5)
 	RETURNING id;`
 
 	var id int32
@@ -64,7 +63,6 @@ func (u *User) Create(data UserInstance) (int32, error) {
 		data.Name,
 		data.Surname,
 		data.PasswordHash,
-		data.CreatedAt,
 	).Scan(&id)
 
 	if err != nil {
