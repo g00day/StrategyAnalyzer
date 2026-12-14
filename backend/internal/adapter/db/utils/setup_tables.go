@@ -16,6 +16,7 @@ func SetUpTables(dbConn *pgx.Conn) error {
 		&r.User{DBConn: dbConn},
 		&r.OneTimeCode{DBConn: dbConn},
 		&r.Strategy{DBConn: dbConn},
+		&r.ApiKey{DBConn: dbConn},
 	}
 
 	for _, t := range tables {
