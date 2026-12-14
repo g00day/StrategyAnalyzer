@@ -33,7 +33,7 @@ func DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	idUUID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(DeleteApiKeyResponse{Status: "error", Error: "failed to parse strategy id url-parameter"})
+		json.NewEncoder(w).Encode(DeleteApiKeyResponse{Status: "error", Error: "failed to parse api key id url-parameter"})
 		return
 	}
 
@@ -69,14 +69,6 @@ func DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	strategyId := apiKeyInstance.StrategyId
 	strategyInstance, err := s.Read(strategyId)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			w.WriteHeader(http.StatusNotFound)
-			json.NewEncoder(w).Encode(DeleteApiKeyResponse{
-				Status: "error",
-				Error:  "strategy not found",
-			})
-			return
-		}
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(DeleteApiKeyResponse{
 			Status: "error",
