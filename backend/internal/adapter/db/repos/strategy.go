@@ -203,6 +203,19 @@ func (s *Strategy) Update(id uuid.UUID, data StrategyInstance) error {
 	return nil
 }
 
+func (s *Strategy) MarkStaleStrategiesOffline(ctx context.Context, timeout time.Duration) error {
+	cutoff := time.Now().UTC().Add(-timeout)
+	query := `UPDATE strategies
+	SET status = 'offline'
+	WHERE status = 'online' AND (last_heartbeat_at IS NULL OR last_heartbeat_at < $1);`
+
+	_, err := s.DBConn.Exec(ctx, query, cutoff)
+	if err != nil {
+		return fmt.Errorf("failed to mark stale strategies offline: %w", err)
+	}
+	return nil
+}
+
 func (s *Strategy) UpdateHeartbeat(ctx context.Context, id uuid.UUID, status string, heartbeat time.Time, uptime int64) error {
 	query := `UPDATE strategies
 	SET status = $1,

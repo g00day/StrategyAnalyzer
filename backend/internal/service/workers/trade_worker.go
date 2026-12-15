@@ -63,6 +63,7 @@ func (w *TradeDBWorker) processBatch(ctx context.Context) {
 	defer dbConn.Close(ctx)
 
 	tradeRepo := repos.Trade{DBConn: dbConn}
+	strategyRepo := repos.Strategy{DBConn: dbConn}
 
 	for _, stream := range streams {
 		for _, msg := range stream.Messages {
@@ -80,7 +81,7 @@ func (w *TradeDBWorker) processBatch(ctx context.Context) {
 				continue
 			}
 
-			if err := w.handleEvent(ctx, &tradeRepo, event); err != nil {
+			if err := w.handleEvent(ctx, &tradeRepo, &strategyRepo, event); err != nil {
 				// Не вызываем XAck при ошибке БД — сообщение останется в очереди на повтор
 				log.Printf("failed to save trade event to DB (id %s): %v", msg.ID, err)
 				continue
@@ -91,10 +92,10 @@ func (w *TradeDBWorker) processBatch(ctx context.Context) {
 	}
 }
 
-func (w *TradeDBWorker) handleEvent(ctx context.Context, repo *repos.Trade, event events.TradeEvent) error {
+func (w *TradeDBWorker) handleEvent(ctx context.Context, tradeRepo *repos.Trade, strategyRepo *repos.Strategy, event events.TradeEvent) error {
 	switch event.EventType {
 	case events.EventTradeOpened:
-		_, err := repo.Create(repos.TradeInstance{
+		_, err := tradeRepo.Create(repos.TradeInstance{
 			Id:         &event.TradeID,
 			StrategyId: event.StrategyID,
 			IsActive:   true,
@@ -107,9 +108,26 @@ func (w *TradeDBWorker) handleEvent(ctx context.Context, repo *repos.Trade, even
 		if event.PnlAbs != nil {
 			pnl = *event.PnlAbs
 		}
-		return repo.CloseTrade(ctx, event.TradeID, event.StrategyID, pnl, event.Timestamp)
+		return tradeRepo.CloseTrade(ctx, event.TradeID, event.StrategyID, pnl, event.Timestamp)
+
+	case events.EventStrategyOnline:
+		return strategyRepo.UpdateHeartbeat(ctx, event.StrategyID, "online", event.Timestamp, 0)
+
+	case events.EventStrategyHeartbeat:
+		uptime := int64(0)
+		if event.UptimeSeconds != nil {
+			uptime = *event.UptimeSeconds
+		}
+		return strategyRepo.UpdateHeartbeat(ctx, event.StrategyID, "online", event.Timestamp, uptime)
+
+	case events.EventStrategyOffline:
+		uptime := int64(0)
+		if event.UptimeSeconds != nil {
+			uptime = *event.UptimeSeconds
+		}
+		return strategyRepo.UpdateHeartbeat(ctx, event.StrategyID, "offline", event.Timestamp, uptime)
 
 	default:
-		return fmt.Errorf("unknown trade event type: %s", event.EventType)
+		return fmt.Errorf("unknown event type: %s", event.EventType)
 	}
 }

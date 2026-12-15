@@ -10,14 +10,18 @@ const (
 	TradeStreamName = "trades:events"
 	TradeGroupName  = "trades_db_writers"
 
-	EventTradeOpened = "trade_opened"
-	EventTradeClosed = "trade_closed"
+	EventTradeOpened       = "trade_opened"
+	EventTradeClosed       = "trade_closed"
+	EventStrategyOnline    = "strategy_online"
+	EventStrategyHeartbeat = "strategy_heartbeat"
+	EventStrategyOffline   = "strategy_offline"
 )
 
 type TradeEvent struct {
-	EventType  string    `json:"event_type"` // "trade_opened" or "trade_closed"
-	TradeID    uuid.UUID `json:"trade_id"`   // required while closing
-	StrategyID uuid.UUID `json:"strategy_id"`
-	PnlAbs     *float64  `json:"pnl_abs,omitempty"`
-	Timestamp  time.Time `json:"timestamp"`
+	EventType     string    `json:"event_type"`
+	TradeID       uuid.UUID `json:"trade_id,omitempty"`
+	StrategyID    uuid.UUID `json:"strategy_id"`
+	PnlAbs        *float64  `json:"pnl_abs,omitempty"`
+	UptimeSeconds *int64    `json:"uptime_seconds,omitempty"`
+	Timestamp     time.Time `json:"timestamp"`
 }
