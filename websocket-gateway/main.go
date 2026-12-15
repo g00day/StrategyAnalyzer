@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/redis/go-redis/v9"
 
 	s "websocket-gateway/service"
+	"websocket-gateway/service/events"
 	handlers "websocket-gateway/service/handlers"
 	"websocket-gateway/service/handlers/risks"
 	trades "websocket-gateway/service/handlers/trades"
@@ -43,7 +45,23 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("client connected for strategy: %s", strategyID)
 
 	client := s.NewClient(conn, strategyID)
-	defer client.Close()
+
+	_ = trades.Producer.PublishTradeEvent(context.Background(), events.TradeEvent{
+		EventType:  events.EventStrategyOnline,
+		StrategyID: strategyID,
+		Timestamp:  client.ConnectedAt,
+	})
+
+	defer func() {
+		uptime := int64(time.Since(client.ConnectedAt).Seconds())
+		_ = trades.Producer.PublishTradeEvent(context.Background(), events.TradeEvent{
+			EventType:     events.EventStrategyOffline,
+			StrategyID:    strategyID,
+			UptimeSeconds: &uptime,
+			Timestamp:     time.Now().UTC(),
+		})
+		client.Close()
+	}()
 
 	for {
 		messageType, message, err := client.ReadMessage()

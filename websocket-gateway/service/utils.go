@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -32,16 +33,18 @@ type ErrorPayload struct {
 // Thread-safe wrapper for websocket.Conn
 // prevents concurrent writes panic using mutex
 type Client struct {
-	conn       *websocket.Conn
-	mu         sync.Mutex
-	StrategyID uuid.UUID
+	conn        *websocket.Conn
+	mu          sync.Mutex
+	StrategyID  uuid.UUID
+	ConnectedAt time.Time
 }
 
 // Client constructor
 func NewClient(conn *websocket.Conn, strategyID uuid.UUID) *Client {
 	return &Client{
-		conn:       conn,
-		StrategyID: strategyID,
+		conn:        conn,
+		StrategyID:  strategyID,
+		ConnectedAt: time.Now().UTC(),
 	}
 }
 
