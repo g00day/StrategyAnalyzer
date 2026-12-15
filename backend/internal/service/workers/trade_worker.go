@@ -82,7 +82,7 @@ func (w *TradeDBWorker) processBatch(ctx context.Context) {
 			}
 
 			if err := w.handleEvent(ctx, &tradeRepo, &strategyRepo, event); err != nil {
-				// Не вызываем XAck при ошибке БД — сообщение останется в очереди на повтор
+				// if the message fails don't remove it. Stay message in wait queue
 				log.Printf("failed to save trade event to DB (id %s): %v", msg.ID, err)
 				continue
 			}

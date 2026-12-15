@@ -100,7 +100,6 @@ func main() {
 
 	fmt.Println("--- Trying to set up redis ---")
 
-	// initialize redis client
 	redisAddr := os.Getenv("REDIS_ADDR")
 	if redisAddr == "" {
 		redisAddr = "localhost:6379"
@@ -118,6 +117,7 @@ func main() {
 	}
 
 	fmt.Println("--- Successfully connected to Redis ---")
+
 	fmt.Println("--- Trying to set up background worker ---")
 
 	api_keys_handlers.RedisClient = rdb

@@ -99,7 +99,7 @@ func VerifyAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. save valid key for 15 minutes
+	// Save valid key for 15 minutes
 	if RedisClient != nil {
 		_ = RedisClient.Set(r.Context(), cacheKey, apiKeyRecord.StrategyId.String(), 15*time.Minute).Err()
 	}
