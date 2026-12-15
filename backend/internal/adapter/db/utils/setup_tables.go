@@ -18,6 +18,8 @@ func SetUpTables(dbConn *pgx.Conn) error {
 		&r.Strategy{DBConn: dbConn},
 		&r.ApiKey{DBConn: dbConn},
 		&r.Trade{DBConn: dbConn},
+		&r.RiskRule{DBConn: dbConn},
+		&r.RiskEvent{DBConn: dbConn},
 	}
 
 	for _, t := range tables {
