@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -8,12 +9,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"github.com/redis/go-redis/v9"
 
 	s "websocket-gateway/service"
 	handlers "websocket-gateway/service/handlers"
 	"websocket-gateway/service/handlers/risks"
 	trades "websocket-gateway/service/handlers/trades"
 	middlewares "websocket-gateway/service/middlewares"
+
+	redisadapter "websocket-gateway/service/redis"
 )
 
 var upgrader = websocket.Upgrader{
@@ -141,6 +145,19 @@ func wsRisks(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	middlewares.BackendBaseURL = "http://localhost:8081"
+
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     "localhost:6379",
+		Password: "",
+		DB:       0,
+	})
+	defer rdb.Close()
+
+	if err := rdb.Ping(context.Background()).Err(); err != nil {
+		log.Fatalf("failed to connect to Redis: %v", err)
+	}
+
+	trades.Producer = &redisadapter.TradeProducer{Client: rdb}
 
 	http.HandleFunc("/ws", middlewares.AuthMiddleware(wsHandler))
 	http.HandleFunc("/ws/risks", middlewares.AuthMiddleware(wsRisks))
