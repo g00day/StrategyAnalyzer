@@ -19,6 +19,7 @@ import (
 	api_keys_handlers "analyzer-backend/internal/service/handlers/api_keys_handlers"
 	auth_handlers "analyzer-backend/internal/service/handlers/auth_handlers"
 	strategy_handlers "analyzer-backend/internal/service/handlers/strategy_handlers"
+	"analyzer-backend/internal/service/workers"
 
 	"analyzer-backend/internal/service/middlewares"
 )
@@ -117,6 +118,20 @@ func main() {
 	}
 
 	fmt.Println("--- Successfully connected to Redis ---")
+	fmt.Println("--- Trying to set up background worker ---")
+
+	api_keys_handlers.RedisClient = rdb
+
+	workerCtx, cancelWorker := context.WithCancel(context.Background())
+	defer cancelWorker()
+
+	tradeWorker := &workers.TradeDBWorker{
+		RedisClient:  rdb,
+		ConsumerName: "worker-1",
+	}
+	go tradeWorker.Start(workerCtx)
+
+	fmt.Println("--- Successfully set up worker ---")
 
 	r := newRouter()
 
