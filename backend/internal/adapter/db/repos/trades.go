@@ -44,18 +44,26 @@ func (t *Trade) Create(data TradeInstance) (uuid.UUID, error) {
 		data.OpenedAt = time.Now()
 	}
 
+	var id uuid.UUID
+	if data.Id != nil && *data.Id != uuid.Nil {
+		id = *data.Id
+	} else {
+		id = uuid.New()
+	}
+
 	query := `INSERT INTO trades (
+		id,
 		strategy_id,
 		is_active,
 		pnl_abs,
 		opened_at,
 		closed_at
-	) VALUES ($1, $2, $3, $4, $5) RETURNING id;`
+	) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id;`
 
-	var id uuid.UUID
 	err := t.DBConn.QueryRow(
 		context.Background(),
 		query,
+		id,
 		data.StrategyId,
 		data.IsActive,
 		data.PnlAbs,
@@ -171,7 +179,7 @@ func (t *Trade) Update(id uuid.UUID, data TradeInstance) error {
 	return nil
 }
 
-func (t *Trade) CloseTrade(ctx context.Context, id uuid.UUID, pnlAbs float64, closedAt time.Time) error {
+func (t *Trade) CloseTrade(ctx context.Context, id uuid.UUID, strategyId uuid.UUID, pnlAbs float64, closedAt time.Time) error {
 	if closedAt.IsZero() {
 		closedAt = time.Now()
 	}
@@ -180,9 +188,9 @@ func (t *Trade) CloseTrade(ctx context.Context, id uuid.UUID, pnlAbs float64, cl
 	SET is_active = FALSE,
 		pnl_abs = $1,
 		closed_at = $2
-	WHERE id = $3;`
+	WHERE id = $3 AND strategy_id = $4;`
 
-	res, err := t.DBConn.Exec(context.Background(), query, pnlAbs, closedAt, id)
+	res, err := t.DBConn.Exec(context.Background(), query, pnlAbs, closedAt, id, strategyId)
 	if err != nil {
 		return fmt.Errorf("failed to close trade: %w", err)
 	}

@@ -107,7 +107,7 @@ func (w *TradeDBWorker) handleEvent(ctx context.Context, repo *repos.Trade, even
 		if event.PnlAbs != nil {
 			pnl = *event.PnlAbs
 		}
-		return repo.CloseTrade(ctx, event.TradeID, pnl, event.Timestamp)
+		return repo.CloseTrade(ctx, event.TradeID, event.StrategyID, pnl, event.Timestamp)
 
 	default:
 		return fmt.Errorf("unknown trade event type: %s", event.EventType)
