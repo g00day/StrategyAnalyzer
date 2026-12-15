@@ -95,6 +95,10 @@ func DeleteAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if RedisClient != nil {
+		_ = RedisClient.Del(r.Context(), "apikey:"+apiKeyInstance.KeyHash).Err()
+	}
+
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(DeleteApiKeyResponse{
 		Status:  "success",

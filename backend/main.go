@@ -55,13 +55,19 @@ func newRouter() *chi.Mux {
 	})
 
 	r.Route("/api-key", func(r chi.Router) {
-		r.Use(middlewares.AuthMiddleware)
+		// verify api key doesn't need Bearer authorization
+		r.Post("/verify", api_keys_handlers.VerifyAPIKeyHandler)
 
-		r.Post("/create", api_keys_handlers.CreateAPIKeyHandler)
-		r.Delete("/{id}", api_keys_handlers.DeleteAPIKeyHandler)
+		r.Group(func(r chi.Router) {
+			r.Use(middlewares.AuthMiddleware)
 
-		// reading multiple API-keys by strategy id
-		r.Get("/m", api_keys_handlers.ReadMultipleAPIKeysHandler)
+			r.Post("/create", api_keys_handlers.CreateAPIKeyHandler)
+			r.Delete("/{id}", api_keys_handlers.DeleteAPIKeyHandler)
+
+			// reading multiple API-keys by strategy id
+			r.Get("/m", api_keys_handlers.ReadMultipleAPIKeysHandler)
+		})
+
 	})
 
 	return r
