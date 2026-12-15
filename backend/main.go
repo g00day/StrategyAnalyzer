@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/joho/godotenv"
+	"github.com/redis/go-redis/v9"
 
 	db "analyzer-backend/internal/adapter/db"
 	dbu "analyzer-backend/internal/adapter/db/utils"
@@ -89,6 +90,27 @@ func main() {
 	}
 
 	fmt.Println("--- All DB tables set up successfully ---")
+
+	fmt.Println("--- Trying to set up redis ---")
+
+	// initialize redis client
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if redisAddr == "" {
+		redisAddr = "localhost:6379"
+	}
+
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     redisAddr,
+		Password: os.Getenv("REDIS_PASSWORD"),
+		DB:       0,
+	})
+	defer rdb.Close()
+
+	if err := rdb.Ping(context.Background()).Err(); err != nil {
+		log.Fatalf("failed to connect to Redis -> %v", err)
+	}
+
+	fmt.Println("--- Successfully connected to Redis ---")
 
 	r := newRouter()
 
