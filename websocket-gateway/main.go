@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 
 	s "websocket-gateway/service"
@@ -22,6 +23,12 @@ var upgrader = websocket.Upgrader{
 }
 
 func wsHandler(w http.ResponseWriter, r *http.Request) {
+	strategyID, ok := r.Context().Value(middlewares.StrategyIDKey).(uuid.UUID)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	// initialize the connection to websocket upgrader
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -29,14 +36,12 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := s.NewClient(conn)
+	log.Printf("client connected for strategy: %s", strategyID)
+
+	client := s.NewClient(conn, strategyID)
 	defer client.Close()
 
 	for {
-
-		// reading the message provided
-		// - messageType: TextMessage, BinaryMessage etc.
-		// - message: message itself
 		messageType, message, err := client.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
@@ -62,25 +67,19 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch req.Type {
 		case "PING":
-
 			if err := handlers.HandlePing(client, req); err != nil {
-				// don't handle errors at ws-layer because they are being handled inside of HandlePing
 				log.Printf("failed to send PING-PONG: %v", err)
 				break
 			}
 
 		case "TRADE_OPEN":
-
 			if err := trades.HandleTradeOpen(client, req); err != nil {
-				// don't handle errors at ws-layer because they are being handled inside of HandleTradeOpen
 				log.Printf("failed to send TRADE_CREATED: %v", err)
 				break
 			}
 
 		case "TRADE_CLOSE":
-
 			if err := trades.HandleTradeClose(client, req); err != nil {
-				// don't handle errors at ws-layer because they are being handled inside of HandleTradeClose
 				log.Printf("failed to send TRADE_CLOSE: %v", err)
 				break
 			}
@@ -90,13 +89,17 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 			if err := client.SendError(req.RequestID, fmt.Sprintf("Unknown message type: %s", req.Type)); err != nil {
 				break
 			}
-
 		}
-
 	}
 }
 
 func wsRisks(w http.ResponseWriter, r *http.Request) {
+	strategyID, ok := r.Context().Value(middlewares.StrategyIDKey).(uuid.UUID)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	// initialize the connection to websocket upgrader
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -104,7 +107,9 @@ func wsRisks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := s.NewClient(conn)
+	log.Printf("risks client connected for strategy: %s", strategyID)
+
+	client := s.NewClient(conn, strategyID)
 	defer client.Close()
 
 	// signal channel to stop background push stream when client disconnects
@@ -132,10 +137,11 @@ func wsRisks(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-
 }
 
 func main() {
+	middlewares.BackendBaseURL = "http://localhost:8081"
+
 	http.HandleFunc("/ws", middlewares.AuthMiddleware(wsHandler))
 	http.HandleFunc("/ws/risks", middlewares.AuthMiddleware(wsRisks))
 
