@@ -3,11 +3,12 @@ from datetime import datetime, timezone
 import json
 import websockets
 
-API_TOKEN = "TestToken1111"
+API_TOKEN = "sk_7fea1b74dfc52b4cec5f2e527dad9638f51ade13cc27cd0bcea9a102277b8075"
+WS_URI = "ws://localhost:8080/ws"
 
 
 def get_utc_now_iso() -> str:
-  """Возвращает текущее UTC-время в формате RFC 3339 (2026-12-10T00:55:00Z)."""
+  """Возвращает текущее UTC-время в формате RFC 3339."""
   return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
@@ -25,13 +26,12 @@ async def send_and_receive(websocket, message: dict) -> dict:
 
 
 async def test_trade_lifecycle():
-  uri = "ws://localhost:8080/ws"
   headers = {"Authorization": f"Bearer {API_TOKEN}"}
 
-  async with websockets.connect(uri, additional_headers=headers) as websocket:
-    print(f"Подключено к {uri}\n")
+  async with websockets.connect(WS_URI, additional_headers=headers) as websocket:
+    print(f"Подключено к {WS_URI}\n")
 
-    # 1. Проверка связи в едином JSON-формате (PING -> PONG)
+    # 1. Проверка связи (PING -> PONG)
     ping_req = {
         "type": "PING",
         "request_id": "req-100",
@@ -41,7 +41,7 @@ async def test_trade_lifecycle():
       print("Ошибка: ожидался PONG от сервера.")
       return
 
-    # 2. Открытие сделки (TRADE_OPEN)
+    # 2. Открытие сделки (TRADE_OPEN -> TRADE_CREATED)
     open_req = {
         "type": "TRADE_OPEN",
         "request_id": "req-101",
@@ -54,7 +54,10 @@ async def test_trade_lifecycle():
 
     trade_id = open_resp["payload"]["trade_id"]
 
-    # 3. Моментальное закрытие этой же сделки (TRADE_CLOSE)
+    # Небольшая пауза, имитирующая реальную торговлю и дающая воркеру зафиксировать открытие в БД
+    await asyncio.sleep(0.5)
+
+    # 3. Закрытие этой же сделки (TRADE_CLOSE -> TRADE_CLOSED_ACK)
     close_req = {
         "type": "TRADE_CLOSE",
         "request_id": "req-102",
@@ -67,12 +70,18 @@ async def test_trade_lifecycle():
     close_resp = await send_and_receive(websocket, close_req)
     if close_resp.get("type") == "TRADE_CLOSED_ACK":
       print(f"Цикл сделки {trade_id} успешно завершён.")
+    else:
+      print(f"Ошибка при закрытии сделки: {close_resp}")
 
 
 if __name__ == "__main__":
   try:
     asyncio.run(test_trade_lifecycle())
   except websockets.InvalidStatus as e:
-    print(f"Ошибка авторизации (HTTP {e.response.status_code}).")
+    print(
+        f"Ошибка авторизации (HTTP {e.response.status_code}). Проверьте API_TOKEN и работу analyzer-backend."
+    )
   except ConnectionRefusedError:
-    print("Не удалось подключиться: убедитесь, что Go-сервер запущен.")
+    print(
+        "Не удалось подключиться: убедитесь, что websocket-gateway запущен на порту 8080."
+    )
