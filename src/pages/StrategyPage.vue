@@ -22,13 +22,7 @@ watch(
     data.value = null
     try {
       const options = { signal: controller.signal }
-      const [response, overview] = await Promise.all([
-        request(path, options),
-        props.section.page === 3
-          ? request('/strategy/' + props.bot.id + '/overview', options)
-          : null,
-      ])
-      if (overview) response.data.overview = overview.data
+      const response = await request(path, options)
       if (controller.signal.aborted) return
       if (!response.data) throw Error('Данных пока нет.')
       data.value = response.data
