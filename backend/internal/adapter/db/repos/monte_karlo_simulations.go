@@ -33,7 +33,7 @@ type MonteCarloSimulation struct {
 
 func (m *MonteCarloSimulation) CreateTable() error {
 	query := `CREATE TABLE IF NOT EXISTS monte_carlo_simulations (
-		strategy_id UUID PRIMARY KEY REFERENCES strategies(id) ON DELETE CASCADE,
+		strategy_id UUID NOT NULL REFERENCES strategies(id) ON DELETE CASCADE,
 		trades_count INTEGER NOT NULL,
 		iterations INTEGER NOT NULL,
 		method VARCHAR(64) NOT NULL CHECK (method IN ('bootstraping', 'reshuffling')),
@@ -41,7 +41,8 @@ func (m *MonteCarloSimulation) CreateTable() error {
 		median_final_equity NUMERIC NOT NULL,
 		worst_case_drawdown_pct DOUBLE PRECISION NOT NULL,
 		equity_curves_percentiles JSONB NOT NULL,
-		calculated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		calculated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (strategy_id, method)
 	)`
 
 	_, err := m.DBConn.Exec(context.Background(), query)
@@ -51,6 +52,7 @@ func (m *MonteCarloSimulation) CreateTable() error {
 	return nil
 }
 
+// Create inserts a new simulation result or overwrites the existing one for the same (strategy_id, method).
 func (m *MonteCarloSimulation) Create(data MonteCarloSimulationInstance) (uuid.UUID, error) {
 	if data.CalculatedAt.IsZero() {
 		data.CalculatedAt = time.Now().UTC()
@@ -70,10 +72,9 @@ func (m *MonteCarloSimulation) Create(data MonteCarloSimulationInstance) (uuid.U
 		equity_curves_percentiles,
 		calculated_at
 	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-	ON CONFLICT (strategy_id) DO UPDATE SET
+	ON CONFLICT (strategy_id, method) DO UPDATE SET
 		trades_count = EXCLUDED.trades_count,
 		iterations = EXCLUDED.iterations,
-		method = EXCLUDED.method,
 		risk_of_ruin_pct = EXCLUDED.risk_of_ruin_pct,
 		median_final_equity = EXCLUDED.median_final_equity,
 		worst_case_drawdown_pct = EXCLUDED.worst_case_drawdown_pct,
@@ -103,7 +104,7 @@ func (m *MonteCarloSimulation) Create(data MonteCarloSimulationInstance) (uuid.U
 	return strategyID, nil
 }
 
-func (m *MonteCarloSimulation) Read(strategyId uuid.UUID) (MonteCarloSimulationInstance, error) {
+func (m *MonteCarloSimulation) Read(strategyId uuid.UUID, method string) (MonteCarloSimulationInstance, error) {
 	query := `SELECT
 		strategy_id,
 		trades_count,
@@ -114,10 +115,10 @@ func (m *MonteCarloSimulation) Read(strategyId uuid.UUID) (MonteCarloSimulationI
 		worst_case_drawdown_pct,
 		equity_curves_percentiles,
 		calculated_at
-	FROM monte_carlo_simulations WHERE strategy_id = $1`
+	FROM monte_carlo_simulations WHERE strategy_id = $1 AND method = $2`
 
 	var sim MonteCarloSimulationInstance
-	err := m.DBConn.QueryRow(context.Background(), query, strategyId).Scan(
+	err := m.DBConn.QueryRow(context.Background(), query, strategyId, method).Scan(
 		&sim.StrategyId,
 		&sim.TradesCount,
 		&sim.Iterations,
@@ -139,7 +140,7 @@ func (m *MonteCarloSimulation) Read(strategyId uuid.UUID) (MonteCarloSimulationI
 	return sim, nil
 }
 
-func (m *MonteCarloSimulation) Update(strategyId uuid.UUID, data MonteCarloSimulationInstance) error {
+func (m *MonteCarloSimulation) Update(strategyId uuid.UUID, method string, data MonteCarloSimulationInstance) error {
 	if data.CalculatedAt.IsZero() {
 		data.CalculatedAt = time.Now().UTC()
 	}
@@ -147,26 +148,25 @@ func (m *MonteCarloSimulation) Update(strategyId uuid.UUID, data MonteCarloSimul
 	query := `UPDATE monte_carlo_simulations
 	SET trades_count = $1,
 		iterations = $2,
-		method = $3,
-		risk_of_ruin_pct = $4,
-		median_final_equity = $5,
-		worst_case_drawdown_pct = $6,
-		equity_curves_percentiles = $7,
-		calculated_at = $8
-	WHERE strategy_id = $9`
+		risk_of_ruin_pct = $3,
+		median_final_equity = $4,
+		worst_case_drawdown_pct = $5,
+		equity_curves_percentiles = $6,
+		calculated_at = $7
+	WHERE strategy_id = $8 AND method = $9`
 
 	result, err := m.DBConn.Exec(
 		context.Background(),
 		query,
 		data.TradesCount,
 		data.Iterations,
-		data.Method,
 		data.RiskOfRuinPct,
 		data.MedianFinalEquity,
 		data.WorstCaseDrawdownPct,
 		data.EquityCurvesPercentiles,
 		data.CalculatedAt,
 		strategyId,
+		method,
 	)
 
 	if err != nil {
@@ -174,21 +174,21 @@ func (m *MonteCarloSimulation) Update(strategyId uuid.UUID, data MonteCarloSimul
 	}
 
 	if result.RowsAffected() == 0 {
-		return fmt.Errorf("monte_carlo_simulation for strategy_id %s not found for update", strategyId)
+		return fmt.Errorf("monte_carlo_simulation for strategy_id %s and method %s not found for update", strategyId, method)
 	}
 
 	return nil
 }
 
-func (m *MonteCarloSimulation) Delete(strategyId uuid.UUID) error {
-	query := `DELETE FROM monte_carlo_simulations WHERE strategy_id = $1`
-	result, err := m.DBConn.Exec(context.Background(), query, strategyId)
+func (m *MonteCarloSimulation) Delete(strategyId uuid.UUID, method string) error {
+	query := `DELETE FROM monte_carlo_simulations WHERE strategy_id = $1 AND method = $2`
+	result, err := m.DBConn.Exec(context.Background(), query, strategyId, method)
 	if err != nil {
 		return fmt.Errorf("failed to delete monte_carlo_simulation: %w", err)
 	}
 
 	if result.RowsAffected() == 0 {
-		return fmt.Errorf("monte_carlo_simulation for strategy_id %s not found for deletion", strategyId)
+		return fmt.Errorf("monte_carlo_simulation for strategy_id %s and method %s not found for deletion", strategyId, method)
 	}
 
 	return nil
