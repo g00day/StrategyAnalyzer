@@ -1,7 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { fmt } from '../analytics.js'
-const props = defineProps({ values: { type: Array, required: true } })
+const props = defineProps({
+  dates: Array,
+  values: { type: Array, required: true },
+})
 const selected = ref(null)
 const canvas = ref(null)
 const left = 55,
@@ -9,11 +12,30 @@ const left = 55,
   top = 14,
   bottom = 216
 const x = (i) => left + ((right - left) * i) / (props.values.length - 1)
-const y = (value) => bottom - ((value + 4) / 20) * (bottom - top)
+const bounds = computed(() =>
+  props.values.reduce(
+    ([low, high], value) => [Math.min(low, value), Math.max(high, value)],
+    [0, 0],
+  ),
+)
+const axis = computed(() => {
+  const [low, high] = bounds.value
+  const range = high - low || 1
+  return Array.from({ length: 5 }, (_, i) => low + (range * i) / 4)
+})
+const y = (value) =>
+  bottom -
+  ((value - axis.value[0]) / (axis.value[4] - axis.value[0])) * (bottom - top)
 const points = computed(() =>
   props.values.map((v, i) => x(i) + ',' + y(v)).join(' '),
 )
-const ticks = [0, 28, 56, 84, 116]
+const ticks = computed(() =>
+  Array.from({ length: Math.min(5, props.values.length) }, (_, i) =>
+    Math.round(
+      (i * (props.values.length - 1)) / Math.min(4, props.values.length - 1),
+    ),
+  ),
+)
 const timeFormat = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow',
   day: '2-digit',
@@ -21,8 +43,7 @@ const timeFormat = new Intl.DateTimeFormat('ru-RU', {
   hour: '2-digit',
   minute: '2-digit',
 })
-const date = (i) =>
-  new Date(Date.parse('2026-11-01T00:00:00+03:00') + i * 6 * 3600000)
+const date = (i) => new Date(props.dates[i])
 const valueFormat = new Intl.NumberFormat('ru-RU', {
   signDisplay: 'exceptZero',
   minimumFractionDigits: 2,
@@ -62,7 +83,7 @@ function move(step) {
   <div
     class="return-chart"
     tabindex="0"
-    aria-label="Доходность за ноябрь. Используйте стрелки для выбора точки."
+    aria-label="Доходность за период. Используйте стрелки для выбора точки."
     @focus="selected ??= 0"
     @blur="selected = null"
     @keydown.left.prevent="move(-1)"
@@ -84,7 +105,7 @@ function move(step) {
       "
       @pointercancel="selected = null"
     >
-      <g v-for="v in [-4, 1, 6, 11, 16]" :key="v">
+      <g v-for="v in axis" :key="v">
         <path :d="'M55 ' + y(v) + 'H820'" stroke="#393833" />
         <text x="47" :y="y(v) + 4" text-anchor="end">{{ fmt(v) }} %</text>
       </g>
@@ -105,9 +126,17 @@ function move(step) {
         :key="i"
         :x="x(i)"
         y="241"
-        :text-anchor="n === 0 ? 'start' : n === 4 ? 'end' : 'middle'"
+        :text-anchor="
+          n === 0 ? 'start' : n === ticks.length - 1 ? 'end' : 'middle'
+        "
       >
-        {{ ['01 ноя', '08 ноя', '15 ноя', '22 ноя', '30 ноя'][n] }}
+        {{
+          date(i).toLocaleDateString('ru-RU', {
+            timeZone: 'Europe/Moscow',
+            day: '2-digit',
+            month: '2-digit',
+          })
+        }}
       </text>
       <g v-if="selected !== null" pointer-events="none">
         <path

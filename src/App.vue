@@ -2,71 +2,68 @@
 import { computed, ref } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import StrategyDialog from './components/StrategyDialog.vue'
-import StrategyHeading from './components/StrategyHeading.vue'
 import StrategySidebar from './components/StrategySidebar.vue'
-import DashboardLayout from './layouts/DashboardLayout.vue'
 import AccountLayout from './layouts/AccountLayout.vue'
+import DashboardLayout from './layouts/DashboardLayout.vue'
 import AccountPage from './pages/AccountPage.vue'
-import { useWorkspace } from './composables/useWorkspace.js'
-import { sections } from './sections.js'
-import { useSession } from './composables/useSession.js'
-
-const { bots, selected, bot, page, authMode, go, toggle, create, update } =
-  useWorkspace()
-const { account, signedIn, signOut } = useSession()
+import StrategyPage from './pages/StrategyPage.vue'
+import { sections } from './sections'
+import { useWorkspace } from './composables/useWorkspace'
+import { session, signOut } from './services/api'
+const {
+  authMode,
+  bots,
+  bot,
+  selected,
+  page,
+  go,
+  created,
+  loading,
+  error,
+  refresh,
+} = useWorkspace()
 const section = computed(() =>
   sections.find((item) => item.page === page.value),
 )
 const dialog = ref(null)
 </script>
-
 <template>
-  <AppHeader :auth-mode="authMode" :account="account" @sign-out="signOut" />
-  <AccountLayout v-if="authMode">
-    <AccountPage :key="authMode" :mode="authMode" @signed-in="signedIn" />
-  </AccountLayout>
+  <AppHeader
+    :account="session?.login"
+    :auth-mode="authMode"
+    @sign-out="signOut"
+  />
+  <AccountLayout v-if="authMode"
+    ><AccountPage :key="authMode" :mode="authMode"
+  /></AccountLayout>
   <DashboardLayout v-else>
-    <template #sidebar>
-      <StrategySidebar
+    <template #sidebar
+      ><StrategySidebar
         :bots="bots"
         :selected="selected"
         :page="page"
         :sections="sections"
-        @toggle="toggle"
+        @toggle="(i) => (bots[i].open = !bots[i].open)"
         @navigate="go"
-        @create="dialog.show('create')"
-      />
-    </template>
-    <div v-if="page < 2" class="empty">
-      <h1>Создайте первую стратегию</h1>
-      <button class="primary" @click="dialog.show('create')">
-        Создать стратегию
-      </button>
+        @create="dialog.show()"
+    /></template>
+    <div v-if="loading" class="empty">Загружаем стратегии…</div>
+    <div v-else-if="error" class="empty">
+      <p role="alert">{{ error }}</p>
+      <button class="secondary" @click="refresh">Повторить</button>
     </div>
-    <template v-else>
-      <StrategyHeading
-        :title="page === 2 ? bot.name : section.title"
-        :overview="page === 2"
-        :state="bot.state"
-      />
-      <component
-        :is="section.component"
-        :key="selected + ':' + page"
-        :bot="bot"
-        v-on="
-          page === 6
-            ? { update, stop: () => dialog.show('stop') }
-            : page >= 4
-              ? { update }
-              : {}
-        "
-      />
-    </template>
+    <div v-else-if="!bot" class="empty">
+      <h1>Создайте первую стратегию</h1>
+      <button class="primary" @click="dialog.show()">Создать стратегию</button>
+    </div>
+    <StrategyPage
+      v-else
+      :key="bot.id + ':' + page"
+      :bot="bot"
+      :section="section"
+      @deleted="created()"
+      @sync="(fields) => Object.assign(bot, fields)"
+    />
   </DashboardLayout>
-  <StrategyDialog
-    ref="dialog"
-    :bot="bot"
-    @create="create"
-    @stop="update({ state: 'KILLED' })"
-  />
+  <StrategyDialog v-if="!authMode" ref="dialog" @created="created" />
 </template>

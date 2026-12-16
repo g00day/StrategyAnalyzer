@@ -1,163 +1,163 @@
 <script setup>
-import { ref, computed } from 'vue'
-import { register, login, recover } from '../services/demoAccount.js'
+import { computed, ref } from 'vue'
+import { authenticate } from '../services/api'
 const props = defineProps({ mode: String })
-const emit = defineEmits(['signed-in'])
-const email = ref(''),
+const step = ref(props.mode)
+const login = ref(''),
+  email = ref(''),
   password = ref(''),
-  confirm = ref(''),
-  recovery = ref('')
-const error = ref(''),
-  newCode = ref(''),
+  repeat = ref(''),
+  code = ref('')
+const token = ref(''),
+  error = ref(''),
   busy = ref(false)
-const title = computed(
-  () =>
-    ({
-      login: 'Вход',
-      register: 'Регистрация',
-      recover: 'Восстановление пароля',
-    })[props.mode],
-)
+const labels = {
+  login: ['Вход', 'Войти'],
+  register: ['Регистрация', 'Зарегистрироваться'],
+  recover: ['Восстановление пароля', 'Получить код'],
+  verify: ['Код из письма', 'Проверить код'],
+  reset: ['Новый пароль', 'Сохранить пароль'],
+}
+const newPassword = computed(() => ['register', 'reset'].includes(step.value))
+function restartRecovery() {
+  step.value = 'recover'
+  error.value = code.value = token.value = ''
+}
 async function submit() {
+  if (busy.value) return
   error.value = ''
-  if (props.mode !== 'login' && password.value !== confirm.value) {
-    error.value = 'Пароли не совпадают.'
+  if (newPassword.value && password.value !== repeat.value) {
+    error.value = 'Пароли не совпадают'
     return
   }
   busy.value = true
   try {
-    if (props.mode === 'login') {
-      await login(email.value, password.value)
-      emit('signed-in', email.value.trim().toLowerCase())
-    } else if (props.mode === 'register')
-      newCode.value = await register(email.value, password.value)
-    else
-      newCode.value = await recover(email.value, recovery.value, password.value)
-    password.value = confirm.value = recovery.value = ''
+    switch (step.value) {
+      case 'login':
+        await authenticate('login', {
+          login: login.value,
+          password: password.value,
+        })
+        break
+      case 'register':
+        await authenticate('register', {
+          login: login.value,
+          email: email.value,
+          password: password.value,
+        })
+        step.value = 'registered'
+        break
+      case 'recover':
+        await authenticate('request-password-reset', { email: email.value })
+        step.value = 'verify'
+        break
+      case 'verify': {
+        const response = await authenticate('verify-otc', {
+          email: email.value,
+          code: code.value,
+        })
+        if (!response.reset_token)
+          throw Error('Не получен токен сброса пароля.')
+        token.value = response.reset_token
+        step.value = 'reset'
+        break
+      }
+      case 'reset':
+        await authenticate(
+          'reset-password',
+          { new_password: password.value },
+          token.value,
+        )
+        step.value = 'changed'
+        break
+    }
   } catch (e) {
-    error.value =
-      e instanceof DOMException
-        ? 'Не удалось сохранить данные. Проверьте доступ к хранилищу браузера.'
-        : e.message
+    error.value = e.message
   } finally {
     busy.value = false
   }
 }
 </script>
 <template>
-  <template v-if="newCode">
-    <h1>{{ mode === 'register' ? 'Аккаунт создан' : 'Пароль изменён' }}</h1>
-    <p>
-      Сохраните резервный код. Он понадобится для восстановления доступа в этом
-      браузере.
-    </p>
-    <output class="backup">{{ newCode }}</output><a
-      class="primary"
-      href="#login"
-      >Перейти ко входу</a
-    >
-  </template>
-  <template v-else>
-    <h1>{{ title }}</h1>
-    <p>
-      {{
-        mode === 'recover'
-          ? 'Введите резервный код, который вы сохранили при регистрации.'
-          : 'Демо-аккаунт хранится в этом браузере.'
-      }}
-    </p>
+  <template v-if="labels[step]">
+    <h1>{{ labels[step][0] }}</h1>
+    <p v-if="step === 'verify'">Введите код, отправленный на {{ email }}.</p>
     <form @submit.prevent="submit">
-      <label class="field"
+      <label v-if="['login', 'register'].includes(step)" class="field"
+        >Логин<input v-model.trim="login" required autocomplete="username"
+      /></label>
+      <label v-if="['register', 'recover'].includes(step)" class="field"
         >Электронная почта<input
           type="email"
           v-model.trim="email"
           autocomplete="email"
           required
       /></label>
-      <label v-if="mode === 'recover'" class="field"
-        >Резервный код<input
-          v-model.trim="recovery"
-          autocomplete="off"
+      <label v-if="step === 'verify'" class="field"
+        >Код<input v-model.trim="code" autocomplete="one-time-code" required
+      /></label>
+      <label v-if="newPassword || step === 'login'" class="field"
+        >Пароль<input
+          v-model="password"
+          type="password"
+          :autocomplete="newPassword ? 'new-password' : 'current-password'"
           required
       /></label>
-      <label class="field"
-        >{{ mode === 'recover' ? 'Новый пароль' : 'Пароль'
-        }}<input
-          type="password"
-          v-model="password"
-          :minlength="mode === 'login' ? 1 : 8"
-          :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-          required
-        /><small v-if="mode !== 'login'">Минимум 8 символов</small></label
-      >
-      <label v-if="mode !== 'login'" class="field"
+      <label v-if="newPassword" class="field"
         >Повторите пароль<input
+          v-model="repeat"
           type="password"
-          v-model="confirm"
           autocomplete="new-password"
           required
       /></label>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="error" role="alert">{{ error }}</p>
       <button class="primary" :disabled="busy">
-        {{
-          busy
-            ? 'Подождите…'
-            : {
-                login: 'Войти',
-                register: 'Создать аккаунт',
-                recover: 'Изменить пароль',
-              }[mode]
-        }}
+        {{ busy ? 'Подождите…' : labels[step][1] }}
+      </button>
+      <button
+        v-if="['verify', 'reset'].includes(step)"
+        type="button"
+        :disabled="busy"
+        @click="restartRecovery"
+      >
+        Запросить новый код
       </button>
     </form>
-    <div class="account-links">
-      <a v-if="mode !== 'login'" href="#login">Вернуться ко входу</a
-      ><a v-if="mode === 'login'" href="#register">Регистрация</a
-      ><a v-if="mode === 'login'" href="#recover">Забыли пароль?</a>
-    </div>
   </template>
+  <h1 v-else>
+    {{ step === 'registered' ? 'Аккаунт создан' : 'Пароль изменён' }}
+  </h1>
+  <div class="account-links">
+    <template v-if="mode === 'login'"
+      ><a href="#register">Регистрация</a
+      ><a href="#recover">Забыли пароль?</a></template
+    ><a v-else href="#login">Вернуться ко входу</a>
+  </div>
 </template>
 <style scoped>
 h1 {
   font-size: 30px;
 }
-p {
-  color: #c1bbb1;
-}
-form,
-.account-links {
+form {
   display: grid;
   gap: 15px;
   margin-top: 24px;
 }
-.account input {
+input {
   width: 100%;
   padding: 10px 12px;
 }
 .primary {
   text-align: center;
-  display: block;
-  text-decoration: none;
 }
 .account-links {
   display: flex;
   justify-content: space-between;
+  gap: 12px;
   flex-wrap: wrap;
+  margin-top: 22px;
 }
-.account-links a {
+a {
   color: #e1b580;
-}
-.error {
-  color: #efb6a4;
-  margin: 0;
-}
-.backup {
-  display: block;
-  overflow-wrap: anywhere;
-  user-select: all;
-  color: #f0ba72;
-  border: 1px solid #554b3c;
-  padding: 12px;
-  margin: 20px 0;
 }
 </style>

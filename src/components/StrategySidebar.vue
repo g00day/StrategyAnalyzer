@@ -1,4 +1,5 @@
 <script setup>
+import { stamp } from '../analytics'
 defineProps({ bots: Array, selected: Number, page: Number, sections: Array })
 const emit = defineEmits(['toggle', 'navigate', 'create'])
 </script>
@@ -6,7 +7,7 @@ const emit = defineEmits(['toggle', 'navigate', 'create'])
 <template>
   <aside>
     <h2>Стратегии</h2>
-    <section v-for="(item, i) in bots" :key="i" class="strategy">
+    <section v-for="(item, i) in bots" :key="item.id" class="strategy">
       <button
         class="summary"
         :class="{ open: item.open }"
@@ -15,9 +16,13 @@ const emit = defineEmits(['toggle', 'navigate', 'create'])
       >
         <b>{{ item.name }}</b><i
           class="dot"
-          :class="{ off: item.state !== 'ACTIVE' }"
+          :class="{ off: item.status !== 'online' }"
         ></i>
-        <i class="chev"></i><small>USD · 02.12.26 12:24:22</small>
+        <i class="chev"></i
+        ><small
+          >{{ item.base_currency }} ·
+          {{ stamp(item.last_heartbeat_at || item.created_at) }}</small
+        >
       </button>
       <nav v-if="item.open" :aria-label="item.name">
         <button

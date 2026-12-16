@@ -1,25 +1,36 @@
 <script setup>
 import { computed } from 'vue'
-import MetricRow from '../components/MetricRow.vue'
 import ReturnChart from '../components/ReturnChart.vue'
-import { curve, trades, fmt } from '../analytics.js'
-
-const props = defineProps({ bot: { type: Object, required: true } })
-
-const pnl = computed(() => trades(props.bot.factor))
-const returns = computed(() => curve.map((v) => v * props.bot.factor))
-const result = computed(() => pnl.value.reduce((sum, v) => sum + v, 0))
+import MetricRow from '../components/MetricRow.vue'
+import { amount, stamp, fmt } from '../analytics'
+const props = defineProps({ data: Object })
+const curve = computed(() => props.data.curve || [])
+const returns = computed(() =>
+  curve.value.map(
+    (point) => (point.balance / curve.value[0].balance - 1) * 100,
+  ),
+)
 </script>
-
 <template>
   <div class="charthead">
     <div>
-      <small>Доходность за период</small>
-      <div class="big amber">+{{ fmt(returns.at(-1), 1) }} %</div>
+      <div class="big">Доходность за период</div>
+      <div class="big amber">{{ amount(data.yield_pct, '%') }}</div>
     </div>
-    <small>1–30 ноября 2026</small>
+    <small>{{ stamp(data.period_from) }} - {{ stamp(data.period_to) }}</small>
   </div>
-  <ReturnChart :values="returns" />
+  <ReturnChart
+    v-if="curve.length > 1 && curve[0].balance"
+    :values="returns"
+    :dates="curve.map((point) => point.timestamp)"
+  />
+  <p v-else class="empty-returns">
+    {{
+      curve.length > 1
+        ? 'Для расчёта доходности нужен ненулевой начальный баланс.'
+        : 'Пока нет закрытых сделок.'
+    }}
+  </p>
   <div class="section">
     <MetricRow
       :labels="[
@@ -30,12 +41,17 @@ const result = computed(() => pnl.value.reduce((sum, v) => sum + v, 0))
         'Ожидание на сделку',
       ]"
       :values="[
-        fmt(10000 + result) + ' $',
-        '+' + fmt(result) + ' $',
-        '60 %',
-        '1,62',
-        '+' + fmt(result / pnl.length, 2) + ' $',
+        amount(data.current_balance, data.base_currency),
+        amount(data.net_profit, data.base_currency),
+        amount(data.win_rate_pct, '%'),
+        fmt(data.profit_factor),
+        amount(data.expectancy, data.base_currency),
       ]"
     />
   </div>
 </template>
+
+<style scoped>
+.big { font-size: clamp(26px, 2.8vw, 40px); }
+.empty-returns { font-size: clamp(21px, 2.1vw, 31px); }
+</style>

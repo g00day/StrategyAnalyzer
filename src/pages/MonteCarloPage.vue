@@ -1,65 +1,46 @@
 <script setup>
-import { computed } from 'vue'
 import MetricRow from '../components/MetricRow.vue'
-
-import { trades, fmt, monte } from '../analytics.js'
-import { graph, finalBalanceChart } from '../charts/renderCharts.js'
-
-const props = defineProps({ bot: { type: Object, required: true } })
-const emit = defineEmits(['update'])
-
-const pnl = computed(() => trades(props.bot.factor))
-const simulation = computed(() => monte(pnl.value, props.bot.method))
-const paths = computed(() =>
-  graph(simulation.value.lines, {
-    w: 500,
-    h: 218,
-    ticks: ['0', '25', '50', '75', '100'],
-  }),
-)
-const distribution = computed(() => finalBalanceChart(simulation.value.final))
+import Histogram from '../components/Histogram.vue'
+import { graph } from '../charts/renderCharts'
+import { amount, stamp } from '../analytics'
+import { computed } from 'vue'
+const props = defineProps({ data: Object })
+const paths = computed(() => {
+  const lines = props.data.sample_trajectories?.filter((line) => line.length)
+  if (!lines?.length) return ''
+  const ticks = Array.from({ length: 5 }, (_, i) =>
+    Math.round((i * Number(props.data.trades_count)) / 4),
+  )
+  return graph(lines, { w: 500, h: 218, ticks })
+})
 </script>
-
 <template>
-  <div class="row">
-    <div class="controls">
-      <button
-        v-for="(label, method) in {
-          bootstrap: 'Bootstrap',
-          reshuffle: 'Reshuffle',
-        }"
-        :key="method"
-        class="secondary"
-        :aria-pressed="bot.method === method"
-        @click="emit('update', { method })"
-      >
-        {{ label }}
-      </button>
-    </div>
-    <small>100 симуляций · 100 сделок</small>
-  </div>
+  <p class="muted">
+    Симуляций · {{ data.iterations }}　Сделок · {{ data.trades_count }}　Расчёт
+    · {{ stamp(data.calculated_at) }}
+  </p>
   <MetricRow
-    :labels="[
-      'Риск падения баланса на 50 %',
-      'Медианный итоговый баланс',
-      'Худшая просадка',
-    ]"
+    :labels="['Риск разорения', 'Медианный итоговый баланс', 'Худшая просадка']"
     :values="[
-      simulation.ruin + ' %',
-      fmt(simulation.median) + ' $',
-      '−' + fmt(simulation.worst, 2) + ' %',
+      amount(data.risk_of_ruin_pct, '%'),
+      amount(data.median_final_equity, data.base_currency),
+      amount(data.worst_case_drawdown_pct, '%'),
     ]"
   />
   <div class="section simulation-charts">
     <div>
       <h2>Траектории баланса</h2>
-      <small>15 из 100 симуляций · USD по сделкам</small>
-      <div v-html="paths"></div>
+      <small
+        >{{ data.sample_trajectories_count }} из {{ data.iterations }} ·
+        {{ data.base_currency }}</small
+      >
+      <div v-if="paths" v-html="paths"></div>
+      <p v-else>Нет траекторий</p>
     </div>
     <div>
       <h2>Итоговый баланс</h2>
-      <small>Диапазон, USD · число симуляций</small>
-      <div v-html="distribution"></div>
+      <small>Диапазон, {{ data.base_currency }} · число симуляций</small
+      ><Histogram horizontal :bins="data.final_balance_histogram" />
     </div>
   </div>
 </template>

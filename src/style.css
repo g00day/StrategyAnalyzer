@@ -229,18 +229,26 @@ h2 {
   gap: 16px;
   margin: 22px 0 28px;
 }
+.stat {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 7px;
+  min-width: 0;
+  font-size: clamp(21px, 2.1vw, 31px);
+}
 .stat span {
   display: block;
   color: #e4ded3;
-  font-size: clamp(16px, 1.2vw, 18px);
+  font-size: inherit;
+  overflow-wrap: anywhere;
   font-weight: 600;
   line-height: 1.35;
 }
 .stat strong {
   display: block;
   font-weight: 500;
-  font-size: clamp(21px, 2.1vw, 31px);
-  margin-top: 7px;
+  font-size: inherit;
   font-variant-numeric: tabular-nums;
 }
 .section {
@@ -339,6 +347,9 @@ dialog form {
 .charthead h2 {
   margin: 0;
 }
+@media (min-width: 851px) and (max-width: 1199px) {
+  .stats { grid-template-columns: repeat(min(var(--n), 3), minmax(0, 1fr)); }
+}
 @media (max-width: 850px) {
   #layout {
     grid-template-columns: 214px minmax(0, 1fr);
@@ -347,7 +358,7 @@ dialog form {
     padding: 22px;
   }
   .stats {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 640px) {
@@ -380,7 +391,7 @@ dialog form {
     min-height: 280px;
   }
   .stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   main {
     padding: 18px 14px;
@@ -413,4 +424,25 @@ dialog form {
 }
 .session-label button {
   margin-left: 8px;
+}
+
+[role='alert'] {
+  color: #efb6a4;
+  overflow-wrap: anywhere;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.summary b,
+h1,
+.stat strong {
+  overflow-wrap: anywhere;
+}
+.summary {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+@media (max-width: 420px) {
+  .stats { grid-template-columns: 1fr; }
 }
