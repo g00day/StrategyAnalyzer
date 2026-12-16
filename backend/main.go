@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -122,7 +123,7 @@ func main() {
 
 	fmt.Println("--- Successfully connected to Redis ---")
 
-	fmt.Println("--- Trying to set up background worker ---")
+	fmt.Println("--- Trying to set up background workers ---")
 
 	api_keys_handlers.RedisClient = rdb
 
@@ -135,7 +136,14 @@ func main() {
 	}
 	go tradeWorker.Start(workerCtx)
 
-	fmt.Println("--- Successfully set up worker ---")
+	// periodic task that runs heavy monte-karlo simulations
+	// every 30 minutes for all stategies
+	mcWorker := &workers.MonteCarloWorker{
+		Interval: 30 * time.Minute,
+	}
+	go mcWorker.Start(workerCtx)
+
+	fmt.Println("--- Successfully set up workers ---")
 
 	r := newRouter()
 
