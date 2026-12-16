@@ -38,6 +38,26 @@ func CalculateNetPositiveTradesRatio(trades []float64) float64 {
 	return (float64(cnt) / float64(n)) * 100.0
 }
 
+func CalculateProfitFactor(trades []float64) float64 {
+	var grossProfit, grossLoss float64
+	for _, t := range trades {
+		if t > 0 {
+			grossProfit += t
+		} else if t < 0 {
+			grossLoss += math.Abs(t)
+		}
+	}
+
+	if grossLoss == 0 {
+		if grossProfit > 0 {
+			return grossProfit // или 0 / специальное значение при отсутствии убыточных сделок
+		}
+		return 0.0
+	}
+
+	return grossProfit / grossLoss
+}
+
 func CalculateExpectancy(trades []float64) float64 {
 	n := len(trades)
 	if n == 0 {
