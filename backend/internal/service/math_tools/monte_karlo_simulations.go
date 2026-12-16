@@ -12,8 +12,7 @@ const (
 	MonteCarloReshuffling   = "reshuffling"
 )
 
-// EquityPercentiles holds the distribution of equity values across all iterations
-// for each trade step (index 0 is initialBalance, index N is after N trades).
+// EquityPercentiles holds percentile curves across all iterations per trade step.
 type EquityPercentiles struct {
 	P5  []float64 `json:"p5"`
 	P25 []float64 `json:"p25"`
@@ -22,15 +21,24 @@ type EquityPercentiles struct {
 	P95 []float64 `json:"p95"`
 }
 
-// MonteCarloResult contains aggregated risk metrics and percentile equity curves.
+// MonteCarloCurvesPayload is stored in the equity_curves_percentiles JSONB column
+// and contains percentile bands, sample trajectories for the line chart,
+// and the final balance distribution histogram.
+type MonteCarloCurvesPayload struct {
+	Percentiles           EquityPercentiles `json:"percentiles"`
+	SampleTrajectories    [][]float64       `json:"sample_trajectories"`
+	FinalBalanceHistogram []HistogramBin    `json:"final_balance_histogram"`
+}
+
+// MonteCarloResult holds all computed simulation metrics and chart datasets.
 type MonteCarloResult struct {
-	TradesCount             int               `json:"trades_count"`
-	Iterations              int               `json:"iterations"`
-	Method                  string            `json:"method"`
-	RiskOfRuinPct           float64           `json:"risk_of_ruin_pct"`
-	MedianFinalEquity       float64           `json:"median_final_equity"`
-	WorstCaseDrawdownPct    float64           `json:"worst_case_drawdown_pct"`
-	EquityCurvesPercentiles EquityPercentiles `json:"equity_curves_percentiles"`
+	TradesCount          int                     `json:"trades_count"`
+	Iterations           int                     `json:"iterations"`
+	Method               string                  `json:"method"`
+	RiskOfRuinPct        float64                 `json:"risk_of_ruin_pct"`
+	MedianFinalEquity    float64                 `json:"median_final_equity"`
+	WorstCaseDrawdownPct float64                 `json:"worst_case_drawdown_pct"`
+	CurvesPayload        MonteCarloCurvesPayload `json:"curves_payload"`
 }
 
 func roundFloat(val float64, decimals int) float64 {
@@ -38,8 +46,6 @@ func roundFloat(val float64, decimals int) float64 {
 	return math.Round(val*pow) / pow
 }
 
-// sortedPercentile returns the p-th percentile (0..100) from a pre-sorted ascending slice
-// using linear interpolation.
 func sortedPercentile(sorted []float64, p float64) float64 {
 	n := len(sorted)
 	if n == 0 {
@@ -63,15 +69,70 @@ func sortedPercentile(sorted []float64, p float64) float64 {
 	return sorted[lower]*(1.0-weight) + sorted[upper]*weight
 }
 
-// RunMonteCarloSimulation executes a Monte Carlo simulation over historical trade PnLs.
-// - method: "bootstraping" (sampling with replacement) or "reshuffling" (random permutation).
-// - ruinLevel: equity threshold at or below which the strategy is considered ruined (e.g. 0.0 or 0.5*initialBalance).
+// buildFinalEquityHistogram groups simulated final balances into numBins buckets.
+func buildFinalEquityHistogram(finalEquities []float64, initialBalance float64, numBins int) []HistogramBin {
+	if len(finalEquities) == 0 {
+		return []HistogramBin{}
+	}
+	if numBins < 1 {
+		numBins = 10
+	}
+
+	minVal, maxVal := finalEquities[0], finalEquities[0]
+	for _, eq := range finalEquities {
+		if eq < minVal {
+			minVal = eq
+		}
+		if eq > maxVal {
+			maxVal = eq
+		}
+	}
+
+	if minVal == maxVal {
+		minVal -= 10.0
+		maxVal += 10.0
+	}
+
+	binWidth := (maxVal - minVal) / float64(numBins)
+	bins := make([]HistogramBin, numBins)
+
+	for i := 0; i < numBins; i++ {
+		from := minVal + float64(i)*binWidth
+		to := from + binWidth
+		if i == numBins-1 {
+			to = maxVal
+		}
+		mid := (from + to) / 2.0
+		bins[i] = HistogramBin{
+			RangeFrom: roundFloat(from, 2),
+			RangeTo:   roundFloat(to, 2),
+			Count:     0,
+			IsProfit:  mid >= initialBalance,
+		}
+	}
+
+	for _, eq := range finalEquities {
+		idx := int((eq - minVal) / binWidth)
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= numBins {
+			idx = numBins - 1
+		}
+		bins[idx].Count++
+	}
+
+	return bins
+}
+
+// RunMonteCarloSimulation executes Monte Carlo simulations ("bootstraping" or "reshuffling")
+// and builds sample trajectories, percentile bands, and final equity histogram.
 func RunMonteCarloSimulation(
 	initialBalance float64,
 	trades []float64,
 	iterations int,
 	method string,
-	ruinLevel float64,
+	sampleCount int,
 ) (MonteCarloResult, error) {
 	n := len(trades)
 	if n == 0 {
@@ -83,31 +144,41 @@ func RunMonteCarloSimulation(
 	if method != MonteCarloBootstrapping && method != MonteCarloReshuffling {
 		return MonteCarloResult{}, fmt.Errorf("unsupported simulation method: %s", method)
 	}
+	if sampleCount <= 0 || sampleCount > iterations {
+		sampleCount = min(15, iterations)
+	}
 
-	// Local PRNG avoids global mutex contention across concurrent HTTP requests
 	rng := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 
+	// 50% balance drop threshold
+	ruinThreshold := initialBalance * 0.5
+
 	numSteps := n + 1
-	// Transposed matrix [step][iteration] allows fast in-place sorting per step
 	curvesByStep := make([][]float64, numSteps)
 	for s := range curvesByStep {
 		curvesByStep[s] = make([]float64, iterations)
 	}
 
+	sampleTrajectories := make([][]float64, sampleCount)
+	for i := 0; i < sampleCount; i++ {
+		sampleTrajectories[i] = make([]float64, numSteps)
+	}
+
 	finalEquities := make([]float64, iterations)
 	maxDrawdowns := make([]float64, iterations)
 	ruinedCount := 0
-
-	// Scratch slice used for Fisher-Yates reshuffling without mutating input trades
 	scratch := make([]float64, n)
 
 	for iter := 0; iter < iterations; iter++ {
 		balance := initialBalance
 		peak := initialBalance
 		maxDDPct := 0.0
-		isRuined := balance <= ruinLevel
+		isRuined := initialBalance > 0 && balance <= ruinThreshold
 
 		curvesByStep[0][iter] = balance
+		if iter < sampleCount {
+			sampleTrajectories[iter][0] = roundFloat(balance, 2)
+		}
 
 		if method == MonteCarloReshuffling {
 			copy(scratch, trades)
@@ -126,8 +197,11 @@ func RunMonteCarloSimulation(
 
 			balance += pnl
 			curvesByStep[step+1][iter] = balance
+			if iter < sampleCount {
+				sampleTrajectories[iter][step+1] = roundFloat(balance, 2)
+			}
 
-			if balance <= ruinLevel {
+			if initialBalance > 0 && balance <= ruinThreshold {
 				isRuined = true
 			}
 
@@ -149,16 +223,15 @@ func RunMonteCarloSimulation(
 		}
 	}
 
-	// Calculate summary metrics
+	finalHistogram := buildFinalEquityHistogram(finalEquities, initialBalance, 10)
+
 	sort.Float64s(finalEquities)
-	sort.Float64s(maxDrawdowns) // Ascending: index 0 is the deepest negative drawdown
+	sort.Float64s(maxDrawdowns)
 
 	medianFinal := sortedPercentile(finalEquities, 50.0)
-	// P5 of negative drawdowns represents the 95% worst-case drawdown scenario
-	worstCaseDD := sortedPercentile(maxDrawdowns, 5.0)
+	worstCaseDD := maxDrawdowns[0]
 	riskOfRuin := (float64(ruinedCount) / float64(iterations)) * 100.0
 
-	// Extract percentile curves for each step
 	percentiles := EquityPercentiles{
 		P5:  make([]float64, numSteps),
 		P25: make([]float64, numSteps),
@@ -179,12 +252,16 @@ func RunMonteCarloSimulation(
 	}
 
 	return MonteCarloResult{
-		TradesCount:             n,
-		Iterations:              iterations,
-		Method:                  method,
-		RiskOfRuinPct:           roundFloat(riskOfRuin, 2),
-		MedianFinalEquity:       roundFloat(medianFinal, 2),
-		WorstCaseDrawdownPct:    roundFloat(worstCaseDD, 2),
-		EquityCurvesPercentiles: percentiles,
+		TradesCount:          n,
+		Iterations:           iterations,
+		Method:               method,
+		RiskOfRuinPct:        roundFloat(riskOfRuin, 2),
+		MedianFinalEquity:    roundFloat(medianFinal, 2),
+		WorstCaseDrawdownPct: roundFloat(worstCaseDD, 2),
+		CurvesPayload: MonteCarloCurvesPayload{
+			Percentiles:           percentiles,
+			SampleTrajectories:    sampleTrajectories,
+			FinalBalanceHistogram: finalHistogram,
+		},
 	}, nil
 }

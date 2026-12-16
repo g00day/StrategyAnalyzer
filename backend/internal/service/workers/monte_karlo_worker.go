@@ -3,7 +3,7 @@ package workers
 import (
 	db "analyzer-backend/internal/adapter/db"
 	"analyzer-backend/internal/adapter/db/repos"
-	"analyzer-backend/internal/service/mathtools"
+	mathtools "analyzer-backend/internal/service/math_tools"
 	"context"
 	"encoding/json"
 	"log"
