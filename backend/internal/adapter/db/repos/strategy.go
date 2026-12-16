@@ -170,6 +170,52 @@ func (s *Strategy) ReadByUserId(userId int32) ([]StrategyInstance, error) {
 	return strategies, nil
 }
 
+func (s *Strategy) ReadAll() ([]StrategyInstance, error) {
+	query := `SELECT
+		id,
+		user_id,
+		name,
+		base_currency,
+		initial_balance,
+		status,
+		last_heartbeat_at,
+		uptime_seconds,
+		created_at
+	FROM strategies`
+
+	rows, err := s.DBConn.Query(context.Background(), query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read all strategies: %w", err)
+	}
+	defer rows.Close()
+
+	var strategies []StrategyInstance
+	for rows.Next() {
+		var st StrategyInstance
+		err := rows.Scan(
+			&st.Id,
+			&st.UserId,
+			&st.Name,
+			&st.BaseCurrency,
+			&st.InitialBalance,
+			&st.Status,
+			&st.LastHeartbeatAt,
+			&st.UptimeSeconds,
+			&st.CreatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan strategy row: %w", err)
+		}
+		strategies = append(strategies, st)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating strategy rows: %w", err)
+	}
+
+	return strategies, nil
+}
+
 func (s *Strategy) Update(id uuid.UUID, data StrategyInstance) error {
 	query := `UPDATE strategies
 	SET name = $1,
