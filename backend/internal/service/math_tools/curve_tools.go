@@ -50,7 +50,7 @@ func CalculateProfitFactor(trades []float64) float64 {
 
 	if grossLoss == 0 {
 		if grossProfit > 0 {
-			return grossProfit // или 0 / специальное значение при отсутствии убыточных сделок
+			return grossProfit
 		}
 		return 0.0
 	}
