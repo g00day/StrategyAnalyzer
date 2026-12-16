@@ -55,6 +55,7 @@ func newRouter() *chi.Mux {
 		r.Get("/{id}/overview", strategy_handlers.ReadStrategyOverviewHandler)
 		r.Get("/{id}/yield", strategy_handlers.ReadStrategyYieldHandler)
 		r.Get("/{id}/risks", strategy_handlers.ReadStrategyRisksHandler)
+		r.Get("/{id}/risks", strategy_handlers.ReadStrategyMonteCarloHandler)
 
 		// reading multiple by user id
 		r.Get("/m", strategy_handlers.ReadMultiple)
