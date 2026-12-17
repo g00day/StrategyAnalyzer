@@ -60,6 +60,8 @@ func newRouter() *chi.Mux {
 
 		// reading multiple by user id
 		r.Get("/m", strategy_handlers.ReadMultiple)
+
+		r.Put("/{id}/risk-rule", strategy_handlers.UpsertStrategyRiskRuleHandler)
 	})
 
 	r.Route("/api-key", func(r chi.Router) {

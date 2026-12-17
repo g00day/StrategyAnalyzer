@@ -4,13 +4,16 @@ import (
 	db "analyzer-backend/internal/adapter/db"
 	"analyzer-backend/internal/adapter/db/repos"
 	"analyzer-backend/internal/service/events"
+	mathtools "analyzer-backend/internal/service/math_tools"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -108,7 +111,11 @@ func (w *TradeDBWorker) handleEvent(ctx context.Context, tradeRepo *repos.Trade,
 		if event.PnlAbs != nil {
 			pnl = *event.PnlAbs
 		}
-		return tradeRepo.CloseTrade(ctx, event.TradeID, event.StrategyID, pnl, event.Timestamp)
+		if err := tradeRepo.CloseTrade(ctx, event.TradeID, event.StrategyID, pnl, event.Timestamp); err != nil {
+			return err
+		}
+		w.evaluateEWMARisk(ctx, tradeRepo, event.StrategyID, event.TradeID, pnl)
+		return nil
 
 	case events.EventStrategyOnline:
 		return strategyRepo.UpdateHeartbeat(ctx, event.StrategyID, "online", event.Timestamp, 0)
@@ -127,7 +134,106 @@ func (w *TradeDBWorker) handleEvent(ctx context.Context, tradeRepo *repos.Trade,
 		}
 		return strategyRepo.UpdateHeartbeat(ctx, event.StrategyID, "offline", event.Timestamp, uptime)
 
+	case events.EventRiskAlertAck:
+		reRepo := repos.RiskEvent{DBConn: tradeRepo.DBConn}
+		return reRepo.Acknowledge(ctx, event.TradeID)
+
 	default:
 		return fmt.Errorf("unknown event type: %s", event.EventType)
+	}
+}
+
+func (w *TradeDBWorker) evaluateEWMARisk(
+	ctx context.Context,
+	tradeRepo *repos.Trade,
+	strategyID uuid.UUID,
+	closedTradeID uuid.UUID,
+	lastPnl float64,
+) {
+	// Only evaluate shutdown threshold on losing trades
+	if lastPnl >= 0 {
+		return
+	}
+
+	rrRepo := repos.RiskRule{DBConn: tradeRepo.DBConn}
+	rules, err := rrRepo.ReadByStrategyId(strategyID)
+	if err != nil || len(rules) == 0 {
+		return
+	}
+
+	allTrades, err := tradeRepo.ReadByStrategyId(strategyID)
+	if err != nil {
+		log.Printf("evaluateEWMARisk: failed to read trades: %v", err)
+		return
+	}
+
+	// ReadByStrategyId returns trades ordered by opened_at DESC;
+	// reverse into chronological order and exclude the just-closed trade
+	var priorPnls []float64
+	for i := len(allTrades) - 1; i >= 0; i-- {
+		tr := allTrades[i]
+		if tr.IsActive || tr.ClosedAt == nil || tr.PnlAbs == nil {
+			continue
+		}
+		if tr.Id != nil && *tr.Id == closedTradeID {
+			continue
+		}
+		priorPnls = append(priorPnls, *tr.PnlAbs)
+	}
+
+	// Require at least 5 prior closed trades for stable EWMA variance estimate
+	if len(priorPnls) < 5 {
+		return
+	}
+
+	_, var99Abs := mathtools.CalculateEWMAVolatilityAndVaR99(0, priorPnls, mathtools.DefaultEWMAAlpha)
+	ewmaStdDevAbs := var99Abs / mathtools.ZScore99
+	if ewmaStdDevAbs <= 0 {
+		return
+	}
+
+	lossAbs := math.Abs(lastPnl)
+	reRepo := repos.RiskEvent{DBConn: tradeRepo.DBConn}
+
+	for _, rule := range rules {
+		if !rule.IsEnabled || rule.Id == nil {
+			continue
+		}
+
+		limit := rule.ThresholdValue * ewmaStdDevAbs
+		if lossAbs > limit {
+			now := time.Now().UTC()
+			eventID, err := reRepo.Create(repos.RiskEventInstance{
+				RuleId:         *rule.Id,
+				TriggeredValue: math.Round(lossAbs*100) / 100,
+				Acknowledged:   false,
+				CreatedAt:      now,
+			})
+			if err != nil {
+				log.Printf("evaluateEWMARisk: failed to create risk_event: %v", err)
+				continue
+			}
+
+			alert := events.RiskShutdownAlert{
+				EventID:        eventID,
+				RuleID:         *rule.Id,
+				StrategyID:     strategyID,
+				Action:         "SHUTDOWN",
+				Reason:         "Trade loss exceeded predicted EWMA threshold",
+				TriggeredValue: math.Round(lossAbs*100) / 100,
+				ThresholdLimit: math.Round(limit*100) / 100,
+				Timestamp:      now,
+			}
+
+			payload, err := json.Marshal(alert)
+			if err == nil {
+				channel := events.RiskAlertsChannelPrefix + strategyID.String()
+				if err := w.RedisClient.Publish(ctx, channel, payload).Err(); err != nil {
+					log.Printf("evaluateEWMARisk: failed to publish alert to redis: %v", err)
+				} else {
+					log.Printf("RISK ALERT published for strategy %s (loss=%.2f > limit=%.2f)", strategyID, lossAbs, limit)
+				}
+			}
+		}
 	}
 }
