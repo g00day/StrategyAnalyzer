@@ -1,4 +1,6 @@
 <script setup>
+import RiskRule from '../components/RiskRule.vue'
+import RiskEvents from '../components/RiskEvents.vue'
 import MetricRow from '../components/MetricRow.vue'
 import Histogram from '../components/Histogram.vue'
 import { fmt, amount } from '../analytics'
@@ -26,12 +28,6 @@ defineProps({ data: Object })
     </div>
     <Histogram :bins="data.histogram" />
   </div>
-  <div class="section">
-    <h2>Автоматическая остановка</h2>
-    <p v-if="data.risk_rule">
-      Порог EWMA {{ amount(data.risk_rule.threshold_value, '%') }} ·
-      {{ data.risk_rule.is_enabled ? 'Включена' : 'Отключена' }}
-    </p>
-    <p v-else>Правило не задано</p>
-  </div>
+  <RiskRule :strategy-id="data.id" :rule="data.risk_rule" />
+  <RiskEvents :currency="data.base_currency" />
 </template>

@@ -8,6 +8,7 @@ import DashboardLayout from './layouts/DashboardLayout.vue'
 import AccountPage from './pages/AccountPage.vue'
 import StrategyPage from './pages/StrategyPage.vue'
 import { sections } from './sections'
+import { provideRiskStream } from './composables/useRiskStream'
 import { useWorkspace } from './composables/useWorkspace'
 import { session, signOut } from './services/api'
 const {
@@ -26,6 +27,7 @@ const section = computed(() =>
   sections.find((item) => item.page === page.value),
 )
 const dialog = ref(null)
+provideRiskStream(computed(() => (authMode.value ? null : bot.value?.id)))
 </script>
 <template>
   <AppHeader

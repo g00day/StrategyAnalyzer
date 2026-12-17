@@ -89,11 +89,6 @@ function remove() {
     </div>
     <p v-if="!keys.length">Ключей пока нет</p>
   </div>
-  <div class="section">
-    <h2>Управление ботом</h2>
-    <button class="danger" disabled style="cursor: not-allowed">Экстренная остановка</button>
-    <p>Остановка через API пока недоступна.</p>
-  </div>
   <details class="section">
     <summary>Управление стратегией</summary>
     <button class="danger" :disabled="busy" @click="remove">
