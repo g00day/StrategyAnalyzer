@@ -125,8 +125,91 @@ func buildFinalEquityHistogram(finalEquities []float64, initialBalance float64, 
 	return bins
 }
 
-// RunMonteCarloSimulation executes Monte Carlo simulations ("bootstraping" or "reshuffling")
-// and builds sample trajectories, percentile bands, and final equity histogram.
+// CalculateCramerLundbergRiskOfRuin computes the exact Cramér-Lundberg asymptotic ruin probability
+// for a given capital buffer (e.g. ruinBuffer = initialBalance * 0.5 for a 50% drawdown limit).
+// Returns a percentage in [0.0, 100.0].
+func CalculateCramerLundbergRiskOfRuin(trades []float64, ruinBuffer float64) float64 {
+	n := len(trades)
+	if n == 0 || ruinBuffer <= 0 {
+		return 100.0
+	}
+
+	var sum, minPnl float64
+	for _, pnl := range trades {
+		sum += pnl
+		if pnl < minPnl {
+			minPnl = pnl
+		}
+	}
+
+	// If expected value <= 0, asymptotic ruin probability is 100%
+	mean := sum / float64(n)
+	if mean <= 0 {
+		return 100.0
+	}
+	// If there are no losing trades in history, ruin probability is 0%
+	if minPnl >= 0 {
+		return 0.0
+	}
+
+	// Moment generating function M(R) = (1/N) * sum(exp(-R * pnl_i)) - 1
+	mgf := func(r float64) float64 {
+		var acc float64
+		for _, pnl := range trades {
+			// Guard against float64 overflow (exp(709) ~ 8.2e307)
+			exponent := -r * pnl
+			if exponent > 700 {
+				return math.Inf(1)
+			}
+			acc += math.Exp(exponent)
+		}
+		return (acc / float64(n)) - 1.0
+	}
+
+	// Find upper bound where M(R) > 0
+	low := 1e-12
+	high := 1.0 / math.Abs(minPnl)
+	// Cap high so -high * minPnl never exceeds ~700
+	maxSafeHigh := 700.0 / math.Abs(minPnl)
+
+	for {
+		val := mgf(high)
+		if math.IsInf(val, 1) || math.IsNaN(val) || val > 0 {
+			break
+		}
+		high *= 2.0
+		if high > maxSafeHigh {
+			high = maxSafeHigh
+			break
+		}
+	}
+
+	// Solve M(R) = 0 via bisection (60 iterations give ~1e-18 precision)
+	for i := 0; i < 60; i++ {
+		mid := 0.5 * (low + high)
+		val := mgf(mid)
+		if math.IsInf(val, 1) || math.IsNaN(val) || val >= 0 {
+			high = mid
+		} else {
+			low = mid
+		}
+	}
+
+	lundbergR := 0.5 * (low + high)
+	rorPct := math.Exp(-lundbergR*ruinBuffer) * 100.0
+
+	if rorPct > 100.0 {
+		return 100.0
+	}
+	if rorPct < 0.0 {
+		return 0.0
+	}
+	return rorPct
+}
+
+// RunMonteCarloSimulation executes Monte Carlo simulations ("bootstraping" or "reshuffling"),
+// builds sample trajectories, percentile bands, final equity histogram, and computes
+// asymptotic Risk of Ruin using the Cramér-Lundberg model.
 func RunMonteCarloSimulation(
 	initialBalance float64,
 	trades []float64,
@@ -150,9 +233,6 @@ func RunMonteCarloSimulation(
 
 	rng := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 
-	// 50% balance drop threshold
-	ruinThreshold := initialBalance * 0.5
-
 	numSteps := n + 1
 	curvesByStep := make([][]float64, numSteps)
 	for s := range curvesByStep {
@@ -166,14 +246,12 @@ func RunMonteCarloSimulation(
 
 	finalEquities := make([]float64, iterations)
 	maxDrawdowns := make([]float64, iterations)
-	ruinedCount := 0
 	scratch := make([]float64, n)
 
 	for iter := 0; iter < iterations; iter++ {
 		balance := initialBalance
 		peak := initialBalance
 		maxDDPct := 0.0
-		isRuined := initialBalance > 0 && balance <= ruinThreshold
 
 		curvesByStep[0][iter] = balance
 		if iter < sampleCount {
@@ -201,10 +279,6 @@ func RunMonteCarloSimulation(
 				sampleTrajectories[iter][step+1] = roundFloat(balance, 2)
 			}
 
-			if initialBalance > 0 && balance <= ruinThreshold {
-				isRuined = true
-			}
-
 			if balance > peak {
 				peak = balance
 			}
@@ -218,9 +292,6 @@ func RunMonteCarloSimulation(
 
 		finalEquities[iter] = balance
 		maxDrawdowns[iter] = maxDDPct
-		if isRuined {
-			ruinedCount++
-		}
 	}
 
 	finalHistogram := buildFinalEquityHistogram(finalEquities, initialBalance, 10)
@@ -230,7 +301,10 @@ func RunMonteCarloSimulation(
 
 	medianFinal := sortedPercentile(finalEquities, 50.0)
 	worstCaseDD := maxDrawdowns[0]
-	riskOfRuin := (float64(ruinedCount) / float64(iterations)) * 100.0
+
+	// Calculate exact Cramér-Lundberg Risk of Ruin for a 50% capital buffer
+	ruinBuffer := initialBalance * 0.5
+	riskOfRuin := CalculateCramerLundbergRiskOfRuin(trades, ruinBuffer)
 
 	percentiles := EquityPercentiles{
 		P5:  make([]float64, numSteps),
