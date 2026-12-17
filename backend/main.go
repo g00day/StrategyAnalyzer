@@ -61,7 +61,9 @@ func newRouter() *chi.Mux {
 		// reading multiple by user id
 		r.Get("/m", strategy_handlers.ReadMultiple)
 
+		// risk rule addition & shut down
 		r.Put("/{id}/risk-rule", strategy_handlers.UpsertStrategyRiskRuleHandler)
+		r.Post("/{id}/shutdown", strategy_handlers.ShutdownStrategyHandler)
 	})
 
 	r.Route("/api-key", func(r chi.Router) {
@@ -119,6 +121,7 @@ func main() {
 		Password: os.Getenv("REDIS_PASSWORD"),
 		DB:       0,
 	})
+	strategy_handlers.RedisClient = rdb
 	defer rdb.Close()
 
 	if err := rdb.Ping(context.Background()).Err(); err != nil {
