@@ -142,9 +142,9 @@ func wsRisks(w http.ResponseWriter, r *http.Request) {
 	go risks.StreamRisks(client, done)
 
 	// read loop is required to detect client disconnection
-	// and handle protocol-level Ping/Pong frames
+	// and handle RISK_ACK confirmations from the bot
 	for {
-		_, _, err := client.ReadMessage()
+		messageType, message, err := client.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(
 				err,
@@ -157,6 +157,33 @@ func wsRisks(w http.ResponseWriter, r *http.Request) {
 				log.Println("risks client disconnected")
 			}
 			break
+		}
+
+		if messageType != websocket.TextMessage {
+			continue
+		}
+
+		var req s.IncomingWebsocketMessage
+		if err := json.Unmarshal(message, &req); err != nil {
+			log.Printf("risks stream invalid JSON: %v", err)
+			continue
+		}
+
+		if req.Type == "RISK_ACK" {
+			var ackPayload struct {
+				EventID string `json:"event_id"`
+			}
+			if err := json.Unmarshal(req.Payload, &ackPayload); err == nil {
+				if eventUUID, err := uuid.Parse(ackPayload.EventID); err == nil && trades.Producer != nil {
+					_ = trades.Producer.PublishTradeEvent(context.Background(), events.TradeEvent{
+						EventType:  events.EventRiskAlertAck,
+						TradeID:    eventUUID,
+						StrategyID: client.StrategyID,
+						Timestamp:  time.Now().UTC(),
+					})
+					log.Printf("risk alert %s acknowledged by strategy %s", eventUUID, client.StrategyID)
+				}
+			}
 		}
 	}
 }
@@ -176,6 +203,7 @@ func main() {
 	}
 
 	trades.Producer = &redisadapter.TradeProducer{Client: rdb}
+	risks.RedisClient = rdb
 
 	http.HandleFunc("/ws", middlewares.AuthMiddleware(wsHandler))
 	http.HandleFunc("/ws/risks", middlewares.AuthMiddleware(wsRisks))

@@ -1,50 +1,50 @@
 package risks
 
 import (
+	"context"
+	"encoding/json"
 	"log"
-	"time"
 
 	s "websocket-gateway/service"
+
+	"github.com/redis/go-redis/v9"
 )
 
-// Payload for SHUTDOWN risk alert
-type ShutdownPayload struct {
-	EventID        string  `json:"event_id"`
-	Action         string  `json:"action"`
-	MetricType     string  `json:"metric_type"`
-	TriggeredValue float64 `json:"triggered_value"`
-	ThresholdValue float64 `json:"threshold_value"`
-}
+const RiskAlertsChannelPrefix = "risks:alerts:"
 
-// Starts a background push stream that sends SHUTDOWN message every 5 minutes
-// until the done channel is closed or a write error occurs
+// RedisClient is initialized in main.go
+var RedisClient *redis.Client
+
 func StreamRisks(client *s.Client, done <-chan struct{}) {
-	ticker := time.NewTicker(1 * time.Minute)
-	defer ticker.Stop()
+	if RedisClient == nil {
+		log.Println("risks stream error: redis client is not initialized")
+		return
+	}
 
-	log.Println("Started risk push stream (interval: 5m)")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	channel := RiskAlertsChannelPrefix + client.StrategyID.String()
+	pubsub := RedisClient.Subscribe(ctx, channel)
+	defer pubsub.Close()
+
+	ch := pubsub.Channel()
 
 	for {
 		select {
 		case <-done:
-			log.Println("Stopped risk push stream")
 			return
-
-		case <-ticker.C:
-			msg := s.OutgoingWebsocketMessage{
-				Type: "SHUTDOWN",
-				Payload: ShutdownPayload{
-					EventID:        "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-					Action:         "SHUTDOWN",
-					MetricType:     "MDD_PCT",
-					TriggeredValue: 10.42,
-					ThresholdValue: 10.00,
-				},
+		case msg, ok := <-ch:
+			if !ok {
+				return
 			}
 
-			log.Println("Pushing SHUTDOWN risk event to client")
-			if err := client.SendJSON(msg); err != nil {
-				log.Printf("failed to push SHUTDOWN: %v", err)
+			err := client.SendJSON(s.OutgoingWebsocketMessage{
+				Type:    "RISK_ALERT",
+				Payload: json.RawMessage(msg.Payload),
+			})
+			if err != nil {
+				log.Printf("failed to send RISK_ALERT to strategy %s: %v", client.StrategyID, err)
 				return
 			}
 		}

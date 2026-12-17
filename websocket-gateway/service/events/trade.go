@@ -14,6 +14,7 @@ const (
 	EventStrategyOnline    = "strategy_online"
 	EventStrategyHeartbeat = "strategy_heartbeat"
 	EventStrategyOffline   = "strategy_offline"
+	EventRiskAlertAck      = "risk_alert_ack"
 )
 
 type TradeEvent struct {
